@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/source/_static/images/logo.svg" alt="MGCS_pytools logo" width="140"></p>
+
 # MGCS_pytools
 
 **Scientific Python tools for the Missing Globular Cluster Survey ([D. Massari et al. 2025](https://doi.org/10.1051/0004-6361/202554007))**
@@ -147,7 +149,15 @@ pip install "mgcs-pytools[gui]"
 mgcs-gui
 ```
 
-The current version loads the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), selects their rows, maps the columns and previews the CMDs; sessions can be saved and reopened (`.mgcs.json`).
+The interface guides you through five steps:
+
+1. **Data**: load the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), select their rows and map the columns.
+2. **Parameters**: extinction ratios (with HST filter presets), spatial regions and decontamination settings, each with a tooltip.
+3. **Region of interest**: pick the turn-off on the CMD and draw the reference main-sequence region on the rotated CMD.
+4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.
+5. **Results**: adjust the membership threshold and export the catalog, the figures and an equivalent Python script.
+
+Sessions can be saved and reopened (`.mgcs.json`).
 
 ---
 

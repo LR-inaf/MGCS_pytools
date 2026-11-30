@@ -2,7 +2,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from mgcs_pytools.statistical_membership.coordinates import frame_center, to_tangent_arcsec
+from mgcs_pytools.statistical_membership.coordinates import (
+    footprint_area,
+    frame_center,
+    to_tangent_arcsec,
+)
 from mgcs_pytools.statistical_membership.membership import spatial_groupby
 
 
@@ -95,3 +99,18 @@ def test_spatial_groupby_explicit_center() -> None:
     # regions are expressed around the given center: the footprint is shifted by -36"
     assert abs(subfovs[0].centroid.x) < 5.0
     assert fov.centroid.x == pytest.approx(-36.0, abs=2.0)
+
+
+def test_footprint_area_of_a_square_field() -> None:
+    rng = np.random.default_rng(0)
+    side = 0.04
+    ra = 150 + rng.uniform(-side / 2, side / 2, 5000)
+    dec = 2 + rng.uniform(-side / 2, side / 2, 5000)
+    expected = side**2 * np.cos(np.deg2rad(2.0))
+    assert footprint_area(ra, dec) == pytest.approx(expected, rel=0.01)
+    pix = 0.05
+    x, y = rng.uniform(0, 1000, 5000), rng.uniform(0, 1000, 5000)
+    assert footprint_area(x, y, "detector", pix) == pytest.approx(
+        (1000 * pix / 3600) ** 2, rel=0.01
+    )
+    assert footprint_area([1.0, 2.0], [1.0, 2.0]) == 0.0

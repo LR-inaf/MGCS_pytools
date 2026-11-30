@@ -1,0 +1,92 @@
+"""Python script equivalent to a GUI session (no Qt needed)."""
+
+from __future__ import annotations
+
+import pprint
+from pathlib import Path
+from typing import Any
+
+from .session import CatalogSource, Session
+
+_HEADER = '''"""Photometric membership with MGCS_pytools, exported from the GUI.
+
+Run it with:  python {name}
+"""
+
+from mgcs_pytools.io import {io_names}
+from mgcs_pytools.statistical_membership import (
+    PhotometricConfig,
+    compute_statistical_membership,
+)
+'''
+
+
+_IO_NAMES = ("read_catalog", "replace_sentinels", "select_rows")
+
+
+def _read_lines(var: str, source: CatalogSource, raw: str | None = None) -> list[str]:
+    """Lines that read a catalog (or reuse ``raw``), replace sentinels and select rows."""
+    if raw is None:
+        lines = [f"{var} = {_read_call(source)}"]
+    else:
+        lines = [f"{var} = {raw}"]
+    if source.sentinels:
+        lines.append(f"{var} = replace_sentinels({var}, {source.sentinels!r})")
+    if source.query:
+        lines.append(f"{var} = select_rows({var}, {source.query!r})")
+    return lines
+
+
+def python_script(session: Session, output: str, name: str = "membership.py") -> str:
+    """Source of a script that reproduces the analysis of ``session``.
+
+    Parameters
+    ----------
+    session : Session
+        Catalogs, row selections and configuration.
+    output : str
+        Catalog written by the script (format from the extension).
+    name : str, optional
+        File name of the script, shown in its docstring.
+
+    Returns
+    -------
+    str
+        The Python source.
+    """
+    config: dict[str, Any] = session.config.to_dict()
+    lines = ["", "# catalogs"]  # the header (first line) is added when the imports are known
+    if session.parallel_same_file:
+        lines.append(f"catalog = {_read_call(session.target)}")
+        lines += _read_lines("target", session.target, raw="catalog")
+        lines += _read_lines("parallel", session.parallel, raw="catalog")
+    else:
+        lines += _read_lines("target", session.target)
+        lines += _read_lines("parallel", session.parallel)
+    used = [n for n in _IO_NAMES if any(f"{n}(" in line for line in lines)] + ["write_catalog"]
+    lines[0] = _HEADER.format(name=name, io_names=", ".join(used))
+    lines += [
+        "",
+        "# configuration (see the parameter reference of the documentation)",
+        f"config = PhotometricConfig.from_dict({_pretty(config)})",
+        "",
+        "result = compute_statistical_membership(target, parallel, **config.pipeline_kwargs())",
+        f"write_catalog(result, {output!r}, overwrite=True)",
+        "print(",
+        '    f"{(result.membership > config.member_threshold).sum()} of {len(result)} stars "',
+        '    f"have membership above {config.member_threshold}"',
+        ")",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def _read_call(source: CatalogSource) -> str:
+    """``read_catalog`` call of a source, with an absolute path."""
+    path = str(Path(source.path).resolve()) if source.path else None
+    return f"read_catalog({path!r}, {source.format!r}, {source.table!r})"
+
+
+def _pretty(data: dict[str, Any]) -> str:
+    """Python literal of a dictionary, one key per line."""
+    return pprint.pformat(data, sort_dicts=False, width=88)

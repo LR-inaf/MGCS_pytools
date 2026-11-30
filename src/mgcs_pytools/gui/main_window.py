@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import Callable
 
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+import pandas as pd
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
-    QLabel,
     QListWidget,
     QListWidgetItem,
     QMainWindow,
@@ -20,10 +21,18 @@ from PySide6.QtWidgets import (
     QStackedWidget,
 )
 
+from mgcs_pytools.statistical_membership.config import ValidationIssue
+
 from . import help as gui_help
+from .appearance import THEMES, Appearance
 from .pages.data_page import DataPage
+from .pages.parameters_page import ParametersPage
+from .pages.results_page import ResultsPage
+from .pages.roi_page import RoiPage
+from .pages.run_page import RunPage
 from .session import SESSION_SUFFIX, Session
 from .widgets.log_panel import LogPanel
+from .widgets.mpl_canvas import MplCanvas
 
 STEPS = ("1. Data", "2. Parameters", "3. Region of interest", "4. Run", "5. Results")
 STEP_TIPS = (
@@ -35,14 +44,7 @@ STEP_TIPS = (
 )
 SESSION_FILTER = f"MGCS sessions (*{SESSION_SUFFIX});;All files (*)"
 MAX_RECENT = 8
-
-
-class PlaceholderPage(QLabel):
-    """Page of a step that is not available yet."""
-
-    def __init__(self, title: str) -> None:
-        super().__init__(f"<h3>{title}</h3><p>This step will be available in a next version.</p>")
-        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+DATA, PARAMETERS, ROI, RUN, RESULTS = range(5)
 
 
 class MainWindow(QMainWindow):
@@ -60,12 +62,21 @@ class MainWindow(QMainWindow):
         self.settings = settings or QSettings("MGCS", "MGCS_pytools")
         self.session = Session()
         self.session_path: Path | None = None
-        self.data_page = DataPage()
+        self._parse_issues: list[ValidationIssue] = []
+        self._run_session = Session()
+        self._run_parallel: pd.DataFrame | None = None
+        self.setWindowIcon(gui_help.app_icon())
+        self.appearance = Appearance(self.settings, self)
+        self.appearance.apply()
+        self._restyle_timer = QTimer(self, singleShot=True, interval=150)
+        self._restyle_timer.timeout.connect(self._restyle)
+        self.appearance.changed.connect(self._restyle_timer.start)
         self._build_central()
+        self._create_pages()
         self._build_log_dock()
         self._build_menus()
-        self.data_page.ready_changed.connect(self._update_steps)
         self._update_steps(False)
+        self.steps.setCurrentRow(DATA)
         self._update_title()
         self.statusBar().showMessage("Start by loading the target and parallel-field catalogs.")
         geometry = self.settings.value("geometry")
@@ -83,16 +94,54 @@ class MainWindow(QMainWindow):
             item.setToolTip(tip)
             self.steps.addItem(item)
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.data_page)
-        for name in STEPS[1:]:
-            self.pages.addWidget(PlaceholderPage(name.split(". ", 1)[1]))
-        self.steps.currentRowChanged.connect(self.pages.setCurrentIndex)
-        self.steps.setCurrentRow(0)
+        self.steps.currentRowChanged.connect(self.go_to_step)
         splitter = QSplitter()
         splitter.addWidget(self.steps)
         splitter.addWidget(self.pages)
         splitter.setStretchFactor(1, 1)
         self.setCentralWidget(splitter)
+
+    def _create_pages(self) -> None:
+        """(Re)create the pages of the steps, for a new session."""
+        while self.pages.count():
+            old = self.pages.widget(0)
+            if old is None:
+                break
+            self.pages.removeWidget(old)
+            old.deleteLater()
+        self.data_page = DataPage()
+        self.parameters_page = ParametersPage()
+        self.roi_page = RoiPage()
+        self.run_page = RunPage(self.appearance)
+        self.results_page = ResultsPage(self.appearance)
+        for page in (
+            self.data_page,
+            self.parameters_page,
+            self.roi_page,
+            self.run_page,
+            self.results_page,
+        ):
+            self.pages.addWidget(page)
+        self.data_page.ready_changed.connect(self._update_steps)
+        self.run_page.running_changed.connect(self._on_running)
+        self.run_page.result_ready.connect(self._on_result)
+        self.parameters_page.set_config(self.session.config)
+        self.roi_page.set_config(self.session.config)
+
+    def go_to_step(self, row: int) -> None:
+        """Show a step, after passing it the current state of the previous ones."""
+        session = self.current_session()
+        config = session.config
+        target, parallel = self.data_page.target.selected(), self.data_page.parallel.selected()
+        if row == PARAMETERS:
+            self.parameters_page.set_context(parallel, config)
+        elif row == ROI:
+            self.roi_page.set_data(target, config)
+        elif row == RUN:
+            self.run_page.set_inputs(target, parallel, config, self._parse_issues)
+        self.pages.setCurrentIndex(row)
+        if self.steps.currentRow() != row:
+            self.steps.setCurrentRow(row)
 
     def _build_log_dock(self) -> None:
         self.log_panel = LogPanel()
@@ -120,6 +169,14 @@ class MainWindow(QMainWindow):
         self._add_action(file_menu, "&Quit", self.close, QKeySequence.StandardKey.Quit)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.log_dock.toggleViewAction())
+        theme_menu = view_menu.addMenu("&Theme")
+        self.theme_actions = QActionGroup(self)
+        for key, label in THEMES.items():
+            action = theme_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(key == self.appearance.theme)
+            action.triggered.connect(lambda _=False, k=key: self.appearance.set_theme(k))
+            self.theme_actions.addAction(action)
         help_menu = self.menuBar().addMenu("&Help")
         self._add_action(
             help_menu,
@@ -150,7 +207,7 @@ class MainWindow(QMainWindow):
         for row in range(1, self.steps.count()):
             item = self.steps.item(row)
             flags = item.flags()
-            enabled = data_ready
+            enabled = data_ready and (row != RESULTS or self.results_page.has_result())
             item.setFlags(
                 flags | Qt.ItemFlag.ItemIsEnabled if enabled else flags & ~Qt.ItemFlag.ItemIsEnabled
             )
@@ -165,19 +222,26 @@ class MainWindow(QMainWindow):
     def current_session(self) -> Session:
         """Session describing the current state of the window."""
         self.data_page.update_session(self.session)
+        config = self.session.config
+        self._parse_issues = self.parameters_page.update_config(config)
+        self._parse_issues += self.roi_page.update_config(config)
         return self.session
 
+    def _busy(self) -> bool:
+        """Warn and return True while an analysis is running."""
+        if self.run_page.is_running():
+            QMessageBox.information(self, "Analysis running", "Stop the running analysis first.")
+            return True
+        return False
+
     def new_session(self) -> None:
-        """Start from an empty session (in a fresh data page)."""
+        """Start from an empty session (in fresh pages)."""
+        if self._busy():
+            return
         self.session, self.session_path = Session(), None
-        old = self.data_page
-        self.data_page = DataPage()
-        self.data_page.ready_changed.connect(self._update_steps)
-        self.pages.insertWidget(0, self.data_page)
-        self.pages.removeWidget(old)
-        old.deleteLater()
-        self.steps.setCurrentRow(0)
-        self.pages.setCurrentIndex(0)
+        self._create_pages()
+        self.steps.setCurrentRow(DATA)
+        self.pages.setCurrentIndex(DATA)
         self._update_steps(False)
         self._update_title()
 
@@ -194,9 +258,13 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError, TypeError, KeyError) as exc:
             QMessageBox.critical(self, "Cannot open session", f"{path}\n\n{exc}")
             return False
+        if self._busy():
+            return False
         self.new_session()
         self.session, self.session_path = session, Path(path)
         self.data_page.load_session(session)
+        self.parameters_page.set_config(session.config)
+        self.roi_page.set_config(session.config)
         self._remember_recent(Path(path))
         self._update_title()
         self.statusBar().showMessage(f"Session loaded: {path}", 5000)
@@ -224,6 +292,28 @@ class MainWindow(QMainWindow):
         self._update_title()
         self.statusBar().showMessage(f"Session saved: {written}", 5000)
         return True
+
+    def _restyle(self) -> None:
+        """Redraw every plot with the current theme and colormaps."""
+        for canvas in self.findChildren(MplCanvas):
+            canvas.restyle()
+        for page in (self.data_page, self.roi_page, self.run_page, self.results_page):
+            page.refresh_plots()
+
+    # ------------------------------------------------------------------ run
+    def _on_running(self, running: bool) -> None:
+        if running:
+            self._run_session = copy.deepcopy(self.current_session())
+            self._run_parallel = self.data_page.parallel.selected()
+            self.statusBar().showMessage("Analysis running…")
+        else:
+            self.statusBar().clearMessage()
+
+    def _on_result(self, result: pd.DataFrame) -> None:
+        assert self._run_parallel is not None
+        self.results_page.set_result(result, self._run_parallel, self._run_session)
+        self._update_steps(self.data_page.is_ready())
+        self.go_to_step(RESULTS)
 
     # ------------------------------------------------------------------ recent files
     def recent_sessions(self) -> list[str]:
@@ -255,5 +345,6 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
         """Store the window geometry and stop the log forwarding."""
         self.settings.setValue("geometry", self.saveGeometry())
+        self.run_page.wait()
         self.log_panel.detach()
         super().closeEvent(event)

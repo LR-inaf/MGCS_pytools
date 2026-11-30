@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Literal
 
 import numpy as np
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 
 CoordinateFrame = Literal["sky", "tangent", "detector"]
 COORDINATE_FRAMES: tuple[str, ...] = ("sky", "tangent", "detector")
@@ -108,3 +108,37 @@ def _unwrap_ra(ra: NDArray) -> NDArray:
     if ra.size and ra.max() - ra.min() > 180.0:
         return np.where(ra > 180.0, ra - 360.0, ra)
     return ra
+
+
+def footprint_area(x: ArrayLike, y: ArrayLike, frame: str = "sky", scale: float = 1.0) -> float:
+    """Area of the convex hull of the stars, in deg^2.
+
+    Useful to estimate the ``parallel_fov`` of a parallel-field catalog. The convex hull
+    slightly underestimates the area of a sparse field and overestimates that of a
+    concave footprint (e.g. a mosaic with gaps).
+
+    Parameters
+    ----------
+    x, y : NDArray
+        Coordinates of the stars (RA/Dec in degrees for ``frame="sky"``).
+    frame : {"sky", "tangent", "detector"}, optional
+        Coordinate frame. Default is ``"sky"``.
+    scale : float, optional
+        Arcseconds per coordinate unit (ignored for ``"sky"``). Default is 1.
+
+    Returns
+    -------
+    float
+        Area [deg^2]; 0 with fewer than three distinct positions.
+    """
+    import shapely
+
+    xs = np.asarray(x, dtype=float)
+    ys = np.asarray(y, dtype=float)
+    ok = np.isfinite(xs) & np.isfinite(ys)
+    if ok.sum() < 3:
+        return 0.0
+    xs, ys = xs[ok], ys[ok]
+    xi, eta = to_tangent_arcsec(xs, ys, frame_center(xs, ys, frame), frame, scale)
+    hull = shapely.MultiPoint(np.column_stack((xi, eta))).convex_hull
+    return float(hull.area) / 3600.0**2

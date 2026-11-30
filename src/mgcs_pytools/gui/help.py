@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+from importlib.resources import files
+from pathlib import Path
+
+from PySide6.QtCore import QRectF, Qt, QUrl
+from PySide6.QtGui import QDesktopServices, QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QMessageBox, QWidget
 
 import mgcs_pytools
@@ -16,6 +20,38 @@ CITATION = (
     "• The Missing Globular Cluster Survey: D. Massari et al. (2025), A&A, "
     "doi:10.1051/0004-6361/202554007"
 )
+
+
+ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
+LOGO_DESCRIPTION = (
+    "The logo shows a cluster and the field stars as two Gaussian components, drawn as a "
+    "Voronoi tessellation colored by membership probability: the two ideas behind the "
+    "CMD decontamination and the proper-motion analysis."
+)
+
+
+def logo_path() -> Path:
+    """Path of the logo (SVG) installed with the package."""
+    return Path(str(files("mgcs_pytools.gui") / "resources" / "logo.svg"))
+
+
+def logo_pixmap(size: int) -> QPixmap:
+    """The logo rendered as a square pixmap of ``size`` pixels."""
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    QSvgRenderer(str(logo_path())).render(painter, QRectF(0, 0, size, size))
+    painter.end()
+    return pixmap
+
+
+def app_icon() -> QIcon:
+    """Application icon, with the logo rendered at the usual icon sizes."""
+    icon = QIcon()
+    for size in ICON_SIZES:
+        icon.addPixmap(logo_pixmap(size))
+    return icon
 
 
 def documentation_url(anchor: str | None = None) -> QUrl | None:
@@ -55,10 +91,12 @@ def show_citation(parent: QWidget | None = None) -> None:
 
 def show_about(parent: QWidget | None = None) -> None:
     """Show version and license."""
-    QMessageBox.about(
-        parent,
-        "About MGCS_pytools",
+    box = QMessageBox(parent)
+    box.setWindowTitle("About MGCS_pytools")
+    box.setIconPixmap(logo_pixmap(96))
+    box.setText(
         f"<b>MGCS_pytools {mgcs_pytools.__version__}</b><br>"
         "Membership and kinematic tools of the Missing Globular Cluster Survey.<br><br>"
-        "MIT license.",
+        f"<small>{LOGO_DESCRIPTION}</small><br><br>MIT license."
     )
+    box.exec()

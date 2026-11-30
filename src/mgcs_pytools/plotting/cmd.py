@@ -11,7 +11,7 @@ from matplotlib.patches import Polygon as PolygonPatch
 from numpy.typing import ArrayLike
 from shapely import Polygon
 
-from ._figure import as_array, axes_or_new
+from ._figure import as_array, axes_or_new, foreground
 
 
 def plot_cmd(
@@ -20,7 +20,7 @@ def plot_cmd(
     ax: Axes | None = None,
     ms: float = 1,
     lw: float = 0.3,
-    color: Any = "black",
+    color: Any = None,
     cmap: str | None = None,
     alpha: float = 0.3,
     inverty: bool = True,
@@ -41,7 +41,8 @@ def plot_cmd(
     lw : float, optional
         Marker edge line width. Default is 0.3.
     color : str or array-like, optional
-        Marker color, or values mapped through ``cmap``. Default is ``"black"``.
+        Marker color, or values mapped through ``cmap``. Default is None (the text
+        color of the matplotlib style, black by default).
     cmap : str or None, optional
         Colormap for ``color`` values. Default is None.
     alpha : float, optional
@@ -58,7 +59,8 @@ def plot_cmd(
     """
     fig, ax = axes_or_new(ax)
     b_arr, v_arr = as_array(b), as_array(v)
-    ax.scatter(b_arr - v_arr, b_arr, s=ms, lw=lw, c=color, cmap=cmap, alpha=alpha)
+    c = foreground() if color is None else color
+    ax.scatter(b_arr - v_arr, b_arr, s=ms, lw=lw, c=c, cmap=cmap, alpha=alpha)
     if inverty and not ax.yaxis_inverted():
         ax.invert_yaxis()
     ax.set(**kwargs)
@@ -103,7 +105,7 @@ def plot_rotated_cmd(
     """
     fig, ax = axes_or_new(ax)
     x, y = as_array(abscissa), as_array(ordinate)
-    ax.scatter(x, y, s=ms, lw=0, c="black", alpha=0.3, label="stars")
+    ax.scatter(x, y, s=ms, lw=0, c=foreground(), alpha=0.3, label="stars")
     if reference is not None:
         ref = np.asarray(reference, dtype=bool)
         ax.scatter(x[ref], y[ref], s=ms, lw=0, c="tab:orange", label="reference stars")

@@ -138,7 +138,14 @@ Stato: completata sul branch `feat/gui-skeleton`. Dipendenza: `PySide6-Essential
 - Extra `[gui] = ["PySide6>=6.6"]`, script `mgcs-gui = "mgcs_pytools.gui.app:main"`; `pytest-qt` e PySide6 nel gruppo dev.
 - Finestra principale, stepper, pannello cataloghi, pannello log, canvas matplotlib, menu Aiuto (documentazione offline, citazione, informazioni), salvataggio/caricamento sessione, file recenti.
 
-### Fase 6 — Pannello membership fotometrica
+### Fase 6 — Pannello membership fotometrica ✅
+Stato: completata sul branch `feat/gui-photometry`. Verificata su NGC 6749 dall'inizio alla fine (dati → parametri → ROI → esecuzione → risultati ed esportazioni).
+- Parametri: form generato dai metadati (`widgets/config_form.py`), preset dei filtri, stima dell'area del parallelo dall'inviluppo convesso delle stelle (`coordinates.footprint_area`), centro opzionale, validazione dal vivo.
+- ROI: turn-off scelto con un clic sul CMD o a mano, poligono disegnato sul CMD ruotato (`PolygonSelector`), tabella dei vertici modificabile, stelle nella regione e linea fiduciale in tempo reale, import/export JSON.
+- Esecuzione: worker nel thread pool con `progress_callback`/`should_stop`, barra per regione, mappa di ΔE(B−V) e CMD con membership aggiornati a ogni iterazione, pulsante Stop.
+- Risultati: soglia regolabile (slider), schede overview / decontaminazione / distribuzione spaziale / mappa di reddening, esportazione catalogo (anche solo membri), figure (PNG/PDF/SVG) e script Python equivalente (`gui/script.py`).
+- Pagina Dati: errore se target e parallelo usano lo stesso file con la stessa selezione; avviso per magnitudini 0 o ≥ 90 (codici di dato mancante). Corretto un bug per cui riaprendo una sessione si perdeva la mappatura delle colonne se il parallelo veniva caricato prima del target.
+
 - Step 2–5 del flusso utente sopra, worker in `QThread`, esportazioni, generazione dello script Python equivalente.
 - **Preset dei filtri** (modulo `statistical_membership/extinction.py`, dati + fonte per ogni valore): due menu a tendina (strumento/filtro per banda 1 e 2) che compilano `rband1`/`rband2`; i valori restano modificabili a mano. Vedi la tabella in sezione 5bis.
 

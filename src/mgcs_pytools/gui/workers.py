@@ -16,13 +16,15 @@ class WorkerSignals(QObject):
 
     finished = Signal(object)
     failed = Signal(str)
+    progress = Signal(object)
 
 
 class FunctionWorker(QRunnable):
     """Call ``fn(*args, **kwargs)`` in a thread of the global pool.
 
     The result is sent with :attr:`WorkerSignals.finished`; an exception with
-    :attr:`WorkerSignals.failed` (its message) and logged with the traceback.
+    :attr:`WorkerSignals.failed` (its message) and logged with the traceback. The function
+    may report intermediate results with ``worker.signals.progress.emit``.
     """
 
     def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
