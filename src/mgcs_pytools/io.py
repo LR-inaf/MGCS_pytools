@@ -322,6 +322,30 @@ def _native_byteorder(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------- inspection
+def list_tables(path: str | Path, format: str | None = None) -> list[str]:
+    """Tables of a FITS or HDF5 file (empty list for text formats).
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        File path.
+    format : str or None, optional
+        Catalog format; detected when None.
+
+    Returns
+    -------
+    list of str
+        FITS extension names (or indices) or HDF5 dataset paths.
+    """
+    path = Path(path)
+    fmt = format or detect_format(path)
+    if fmt == "fits":
+        return _fits_tables(path)
+    if fmt == "hdf5":
+        return _hdf5_tables(path)
+    return []
+
+
 def inspect_catalog(
     path: str | Path, format: str | None = None, table: str | None = None
 ) -> CatalogInfo:
@@ -343,11 +367,7 @@ def inspect_catalog(
     """
     path = Path(path)
     fmt = format or detect_format(path)
-    tables: list[str] = []
-    if fmt == "fits":
-        tables = _fits_tables(path)
-    elif fmt == "hdf5":
-        tables = _hdf5_tables(path)
+    tables = list_tables(path, fmt)
     chosen = table or (tables[0] if tables else None)
     df = read_catalog(path, fmt, chosen)
     return CatalogInfo(

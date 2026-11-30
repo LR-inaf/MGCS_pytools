@@ -138,6 +138,19 @@ fig = mplot.plot_membership_overview(
 
 ---
 
+## Graphical Interface (preview)
+
+A graphical interface for the photometric membership workflow is under development. Install the optional dependencies and start it with:
+
+```bash
+pip install "mgcs-pytools[gui]"
+mgcs-gui
+```
+
+The current version loads the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), selects their rows, maps the columns and previews the CMDs; sessions can be saved and reopened (`.mgcs.json`).
+
+---
+
 ## Offline Documentation
 
 Full API reference and step-by-step tutorials (with visual examples) are bundled inside the package and can be opened offline at any time:
