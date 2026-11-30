@@ -120,7 +120,9 @@ Stato: completata sul branch `feat/plotting` (parte da `feat/gui`).
 - Correggere README/`boilerplate.py`, che citano `plot_differential_reddening_map` (inesistente).
 - Test smoke su backend Agg (numero di assi, etichette, numero di punti disegnati).
 
-### Fase 4 — I/O cataloghi (`mgcs_pytools.io`)
+### Fase 4 — I/O cataloghi (`mgcs_pytools.io`) ✅
+Stato: completata sul branch `feat/io` (da `feat/gui`). Verificata sui tre cataloghi reali di NGC 6749; lo script di validazione ora la usa e dà risultati identici.
+
 - `inspect_catalog(path)` → HDU/dataset disponibili, colonne, numero righe (per il selettore GUI).
 - `read_catalog(path, format=None, hdu=None, key=None)` → `DataFrame`; riconoscimento da estensione: `.csv`, `.tsv`/`.tab`, `.fits`/`.fit`/`.fts` (anche `.gz`), `.h5`/`.hdf5`, più **ASCII separato da spazi/tab** (formato di output delle pipeline di riduzione HST, es. `NGC6749.CAT.v1`): intestazione su una riga con nomi del tipo `ra(1) dec(2) m6061c(6)` → suffisso `(N)` rimosso; per estensioni sconosciute si tenta lo sniffing del separatore.
   - Nomi di colonna duplicati (es. `SOURCE_ID` due volte nel CSV Gaia) resi univoci con avviso.

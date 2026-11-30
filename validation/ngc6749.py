@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import time
 from pathlib import Path
 from typing import Any
@@ -28,6 +27,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from mgcs_pytools.io import read_catalog, select_rows
 from mgcs_pytools.statistical_membership import ProgressReport, compute_statistical_membership
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,17 +66,14 @@ PAPER = {"n_stars": 50097, "n_phot_above_0.8": 41838, "n_kin_above_0.8": 1416}
 
 
 def read_hst_catalog(path: Path) -> pd.DataFrame:
-    """Read a whitespace-separated HST catalog whose header has ``name(N)`` columns."""
-    with path.open() as fh:
-        names = [re.sub(r"\(\d+\)$", "", h) for h in fh.readline().split()]
-    return pd.read_csv(path, sep=r"\s+", skiprows=1, names=names)
+    """Read the HST catalog (whitespace separated, ``name(N)`` header)."""
+    return read_catalog(path)
 
 
 def select_fields(cat: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Split the HST catalog into target (cluster) and parallel field stars."""
-    good = cat[cat["oktot"] == 1]
-    df_cluster = good[good["m6061c"] != 0.0].reset_index(drop=True)
-    df_field = good[good["m6062c"] != 0.0].reset_index(drop=True)
+    df_cluster = select_rows(cat, "oktot == 1 and m6061c != 0").reset_index(drop=True)
+    df_field = select_rows(cat, "oktot == 1 and m6062c != 0").reset_index(drop=True)
     return df_cluster, df_field
 
 
@@ -167,9 +164,9 @@ def main() -> None:
             raise SystemExit(f"Missing catalog: {path}")
 
     df_cluster, df_field = select_fields(read_hst_catalog(HST_CATALOG))
-    reference = pd.read_csv(REFERENCE_CATALOG)
+    reference = read_catalog(REFERENCE_CATALOG)
     if len(reference) != len(df_cluster) or not np.allclose(
-        reference["ra(1)"].to_numpy(), df_cluster["ra"].to_numpy(), rtol=0, atol=1e-9
+        reference["ra"].to_numpy(), df_cluster["ra"].to_numpy(), rtol=0, atol=1e-9
     ):
         raise SystemExit("The reference catalog is not aligned with the selected target stars.")
     print(f"target stars: {len(df_cluster)}, parallel field stars: {len(df_field)}")
