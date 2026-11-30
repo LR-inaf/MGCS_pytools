@@ -209,16 +209,21 @@ def test_help_documentation(monkeypatch, qtbot, tmp_path: Path) -> None:
     monkeypatch.setattr(gui_help.QDesktopServices, "openUrl", fake_open)
     monkeypatch.setattr(gui_help, "get_docs_path", lambda: index)
 
-    # parameter anchors live in the parameter reference page, if it is installed
+    # parameter anchors live in the parameter reference page: with outdated docs
+    # (no such page) the user is told and the main page is opened
+    warnings = []
+    monkeypatch.setattr(gui_help.QMessageBox, "information", lambda *a, **k: warnings.append(a[1]))
     assert gui_help.open_documentation(anchor="param-roi")
     assert opened[-1].toLocalFile() == str(index).replace("\\", "/")
     assert opened[-1].fragment() == ""
+    assert warnings == ["Documentation out of date"]
     reference = tmp_path / "gui" / "parameter_reference.html"
     reference.parent.mkdir()
     reference.write_text("reference")
     assert gui_help.open_documentation(anchor="param-roi")
     assert opened[-1].toLocalFile().endswith("gui/parameter_reference.html")
     assert opened[-1].fragment() == "param-roi"
+    assert len(warnings) == 1  # no warning when the page exists
     assert gui_help.documentation_page("gui-run") == "gui/run.html"
     assert gui_help.documentation_page("unknown") == "index.html"
 

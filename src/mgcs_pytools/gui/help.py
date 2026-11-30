@@ -103,6 +103,14 @@ def open_documentation(parent: QWidget | None = None, anchor: str | None = None)
             "The offline documentation is not installed.\nBuild it with:  mgcs-docs --build",
         )
         return False
+    if anchor is not None and not url.hasFragment():
+        QMessageBox.information(
+            parent,
+            "Documentation out of date",
+            "The installed documentation is older than this program and does not contain "
+            "this page: the main page is opened instead.\n\n"
+            "Rebuild it with:  mgcs-docs --build",
+        )
     return QDesktopServices.openUrl(url)
 
 
