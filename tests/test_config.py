@@ -139,3 +139,13 @@ def test_pipeline_kwargs_reproduce_the_golden_scenario() -> None:
     )
     expected = run_scenario(scenario)
     np.testing.assert_array_equal(out["membership"].to_numpy(), expected["membership"].to_numpy())
+
+
+def test_recommended_config_for_the_gui() -> None:
+    config = PhotometricConfig.recommended(parallel_fov=0.01)
+    assert config.grid_realizations == 10
+    assert config.membership_method == "analytical"
+    assert config.parallel_fov == 0.01
+    # library defaults are untouched
+    assert PhotometricConfig().grid_realizations == 1
+    assert PhotometricConfig().membership_method == "montecarlo"

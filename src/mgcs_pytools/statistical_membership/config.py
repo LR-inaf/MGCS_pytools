@@ -27,6 +27,9 @@ from shapely import Polygon
 
 Severity = Literal["error", "warning"]
 
+RECOMMENDED_GRID_REALIZATIONS = 10
+"""Number of grid realizations of :meth:`PhotometricConfig.recommended`."""
+
 MIN_FIDUCIAL_BINS = 3
 """Below this number of ordinate bins the fiducial line degenerates (warning)."""
 
@@ -367,6 +370,32 @@ class PhotometricConfig:
         help="Seed of the Monte Carlo random generator. Set it for reproducible results.",
         anchor="param-method",
     )
+
+    @classmethod
+    def recommended(cls, **overrides: Any) -> PhotometricConfig:
+        """Configuration recommended for interactive use (the GUI defaults).
+
+        Compared with the library defaults it averages the membership over
+        ``RECOMMENDED_GRID_REALIZATIONS`` jittered Voronoi grids with the noise-free
+        ``"analytical"`` method: more robust per-star memberships, at a run time about
+        ten times longer.
+
+        Parameters
+        ----------
+        **overrides
+            Field values that replace the recommended ones.
+
+        Returns
+        -------
+        PhotometricConfig
+            The configuration.
+        """
+        values: dict[str, Any] = {
+            "grid_realizations": RECOMMENDED_GRID_REALIZATIONS,
+            "membership_method": "analytical",
+        }
+        values.update(overrides)
+        return cls(**values)
 
     # ------------------------------------------------------------------ validation
     def validate(self) -> list[ValidationIssue]:
