@@ -221,6 +221,7 @@ def test_main_window_runs_the_whole_workflow(qtbot, tmp_path: Path, catalogs) ->
         return {c.get_cmap().name for ax in figure.axes for c in ax.collections}
 
     qtbot.waitUntil(lambda: "viridis" in overview_cmaps(), timeout=TIMEOUT)
+    results.canvases["Overview"].set_aspect("equal")
     files = results.export_figures(tmp_path, "png")
     assert len(files) == 4 and all(f.stat().st_size > 0 for f in files)
     results.only_members.setChecked(True)

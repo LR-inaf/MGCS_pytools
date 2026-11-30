@@ -40,7 +40,7 @@ from ..appearance import (
 )
 from ..script import python_script
 from ..session import Session
-from ..widgets.mpl_canvas import MplCanvas
+from ..widgets.mpl_canvas import MplCanvas, apply_aspect
 from .data_page import robust_cmd_limits
 
 logger = logging.getLogger("mgcs_pytools.gui")
@@ -125,7 +125,8 @@ class ResultsPage(QWidget):
         self.figure_format.setToolTip("Format of the exported figures.")
         self.export_figures_button = QPushButton("Export figures…")
         self.export_figures_button.setToolTip(
-            "Save every plot of this page in a folder, on a white background."
+            "Save every plot of this page in a folder, on a white background and with the "
+            "aspect chosen in each tab."
         )
         self.export_figures_button.clicked.connect(self.export_figures_dialog)
         self.export_script_button = QPushButton("Export Python script…")
@@ -326,6 +327,7 @@ class ResultsPage(QWidget):
             for name in TABS:
                 fig = Figure(figsize=EXPORT_SIZE, layout="constrained")
                 painters[name](fig)
+                apply_aspect(fig, self.canvases[name].aspect())
                 path = Path(folder) / f"{name.lower().replace(' ', '_')}.{fmt}"
                 fig.savefig(path, dpi=200)
                 written.append(path)

@@ -58,3 +58,26 @@ def test_colormap_combo_lists_previews(qtbot) -> None:
     assert combo.count() == len(REDDENING_CMAPS)
     assert combo.currentText() == "BrBG_r"
     assert not combo.itemIcon(0).isNull()
+
+
+def test_canvas_aspect_modes(qtbot) -> None:
+    from mgcs_pytools.gui.widgets.mpl_canvas import MplCanvas, apply_aspect, plot_axes
+
+    canvas = MplCanvas()
+    qtbot.addWidget(canvas)
+    fig = canvas.clear()
+    cmd, sky = fig.subplots(1, 2)
+    sky.scatter([0, 1], [0, 2], c=[0, 1])
+    fig.colorbar(sky.collections[0], ax=sky)
+    sky.set_aspect("equal")
+    canvas.draw()
+    assert len(plot_axes(fig)) == 2  # the color bar is not a plot
+
+    canvas.set_aspect("equal")
+    assert cmd.get_aspect() == 1.0
+    canvas.set_aspect("auto")
+    assert (cmd.get_aspect(), sky.get_aspect()) == ("auto", "auto")
+    canvas.set_aspect("default")  # back to what the plotting functions chose
+    assert (cmd.get_aspect(), sky.get_aspect()) == ("auto", 1.0)
+    with pytest.raises(ValueError, match="Unknown aspect"):
+        apply_aspect(fig, "square")
