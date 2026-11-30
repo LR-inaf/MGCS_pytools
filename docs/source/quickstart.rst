@@ -51,6 +51,9 @@ script. Every parameter is described in the :ref:`parameter reference
 Proper-motion membership
 ------------------------
 
+A mixture of Gaussians in the vector point diagram; two components (cluster and field)
+here, but any number can be used. This analysis is not in the GUI yet.
+
 .. code-block:: python
 
    import numpy as np
@@ -70,8 +73,9 @@ Proper-motion membership
    )
    sampler.run_emcee()
    chain = sampler.get_chain(flat=True, discard=500, thin=20)
-   cluster_membership = get_component_membership_from_mcmc_chain(chain, data, 2, 5)[0]
-   plot_vpd_and_mdist_component(data[:, 0], data[:, 1], chain, cluster_membership, ncomp=2)
+   membership = get_component_membership_from_mcmc_chain(chain, data, ncomp=2, par_per_comp=5)
+   # one row per component: membership[0] is the cluster, membership[1] the field
+   plot_vpd_and_mdist_component(data[:, 0], data[:, 1], chain, membership[0], ncomp=2)
 
 Offline documentation
 ---------------------

@@ -163,7 +163,7 @@ Stato: completata sul branch `feat/gui-docs`.
 - README aggiornato.
 
 ### Fase 8 — (successiva) Pannello MCMC
-Tabella dei prior per componente (μ₁, μ₂, σ₁, σ₂, ρ, pesi) → `qmin`/`qmax`, esecuzione passo-passo con stop, caricamento da HDF5, slider di burn-in, trace/corner/VPD, membership per componente.
+Mixture con un numero arbitrario di componenti (il core lo supporta già: likelihood, prior e membership per componente); la GUI deve permettere di aggiungere e togliere componenti e mostrare la probabilità di ogni stella per ciascuna. Tabella dei prior per componente (μ₁, μ₂, σ₁, σ₂, ρ, pesi) → `qmin`/`qmax`, esecuzione passo-passo con stop, caricamento da HDF5, slider di burn-in, trace/corner/VPD, membership per componente.
 
 ## 5. Caso di validazione: NGC 6749 (paper II, A&A 707, A258, 2026)
 

@@ -3,10 +3,16 @@
 Proper-motion membership of NGC 6749
 ====================================
 
-This tutorial fits the vector point diagram (VPD) of NGC 6749 with a mixture of two
-bivariate Gaussians, cluster and field, as in paper II of the Missing Globular Cluster
-Survey (`A&A 707, A258, 2026 <https://doi.org/10.1051/0004-6361/202558333>`_). The model is
-described in :ref:`method`.
+This tutorial fits the vector point diagram (VPD) of NGC 6749 with a mixture of bivariate
+Gaussians, as in paper II of the Missing Globular Cluster Survey
+(`A&A 707, A258, 2026 <https://doi.org/10.1051/0004-6361/202558333>`_). The mixture can
+have any number of components (see :ref:`method` and `More components`_ below); NGC 6749
+needs two, the cluster and the field.
+
+.. note::
+
+   The proper-motion analysis is available from Python. A panel of the graphical
+   interface is coming soon.
 
 Data
 ----
@@ -34,8 +40,11 @@ are used:
 Model and priors
 ----------------
 
-Each component has a mean (:math:`\mu_{\alpha*}`, :math:`\mu_\delta`), two intrinsic
-dispersions and a correlation coefficient; the last parameter is the cluster fraction. The
+The parameters are ordered component by component, ``(mu_a, mu_d, sigma_a, sigma_d, rho)``
+of the first component, then of the second, and so on, followed by the fractions of the
+first :math:`K - 1` components (the last one is one minus their sum). Each component has a
+mean (:math:`\mu_{\alpha*}`, :math:`\mu_\delta`), two intrinsic dispersions and a
+correlation coefficient; with two components the last parameter is the cluster fraction. The
 errors of every star are added to the dispersions in the likelihood. The priors are uniform
 within:
 
@@ -110,14 +119,15 @@ The mean motion of the cluster agrees with the value published in paper II,
 Membership
 ----------
 
-The membership of each star is the posterior probability of the cluster component,
-averaged over the chain:
+The membership of a star to a component is the posterior probability of that component,
+averaged over the chain; every star gets one probability per component, summing to one:
 
 .. code-block:: python
 
    from mgcs_pytools.mcmc import get_component_membership_from_mcmc_chain
 
-   p_cluster = get_component_membership_from_mcmc_chain(flat, data, ncomp=2, par_per_comp=5)[0]
+   membership = get_component_membership_from_mcmc_chain(flat, data, ncomp=2, par_per_comp=5)
+   p_cluster, p_field = membership  # one row per component
    plotting.plot_vpd_and_mdist_component(
        data[:, 0], data[:, 1], flat, membership=p_cluster, ncomp=2,
        component_labels=["cluster", "field"],
@@ -134,3 +144,14 @@ averaged over the chain:
 different selection of 2 184 stars) and 637 below 0.2. The
 :ref:`photometric tutorial <tutorial-photometric>` uses them to check the photometric
 membership.
+
+More components
+---------------
+
+When the VPD shows more than two clumps, for example a field population with a distinct
+motion or a second cluster, add one component per clump: five more parameters and one more
+fraction each, so with :math:`K` components ``qmin`` and ``qmax`` have :math:`6K - 1`
+entries and :func:`~mgcs_pytools.mcmc.get_component_membership_from_mcmc_chain` returns
+:math:`K` probabilities per star. The order of the components is arbitrary for the
+likelihood: give each one priors on its mean that cover only its own clump, so that the
+components do not swap during the sampling.

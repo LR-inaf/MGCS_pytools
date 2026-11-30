@@ -124,20 +124,36 @@ neighbors, the convergence criterion and the correction threshold; the
 Proper-motion membership
 ------------------------
 
-In the vector point diagram (VPD) of the proper motions, cluster and field stars form two
-populations: a compact one, with the common motion of the cluster, and a broad one. The
-VPD is modeled as a mixture of two bivariate Gaussians,
+.. note::
+
+   The proper-motion analysis is available from Python. A panel of the graphical
+   interface is coming soon.
+
+In the vector point diagram (VPD) of the proper motions, every population with a common
+motion forms a clump: the cluster a compact one, the field a broad one, and possibly other
+groups (for example a second cluster, or a field population with a distinct motion). The
+VPD is modeled as a mixture of :math:`K` bivariate Gaussians,
 
 .. math::
 
-   \mathcal{L}_i = w_c\, \mathcal{N}(\boldsymbol\mu_i \mid \boldsymbol\mu_c, \Sigma_c + E_i)
-                 + (1 - w_c)\, \mathcal{N}(\boldsymbol\mu_i \mid \boldsymbol\mu_f, \Sigma_f + E_i),
+   \mathcal{L}_i = \sum_{k=1}^{K} w_k\, \mathcal{N}\left(\boldsymbol\mu_i \mid
+   \boldsymbol\mu_k, \Sigma_k + E_i\right), \qquad \sum_{k=1}^{K} w_k = 1,
 
-where each component has a mean, two dispersions and a correlation coefficient, :math:`w_c`
-is the cluster fraction and :math:`E_i` the error covariance of star :math:`i`, so that
-the intrinsic dispersions are not inflated by the measurement errors. The parameters are
-sampled with the affine-invariant ensemble sampler of ``emcee``
-(:class:`~mgcs_pytools.mcmc.MCMCEnsembleSampler`) with uniform priors between ``qmin``
-and ``qmax``. The membership of each star is the posterior probability of the cluster
-component, averaged over the chain
-(:func:`~mgcs_pytools.mcmc.get_component_membership_from_mcmc_chain`).
+where each component has a mean, two intrinsic dispersions and a correlation coefficient
+(:math:`5K` parameters), :math:`w_k` are the fractions of the components (the last one is
+:math:`1 - \sum_{k<K} w_k`, so :math:`6K - 1` free parameters in total) and :math:`E_i`
+is the error covariance of star :math:`i`, so that the intrinsic dispersions are not
+inflated by the measurement errors. The parameters are sampled with the ensemble sampler of
+``emcee`` (differential-evolution moves) through
+:class:`~mgcs_pytools.mcmc.MCMCEnsembleSampler`, with uniform priors between ``qmin`` and
+``qmax``; single parameters can be fixed or linked to each other.
+
+The membership of star :math:`i` to component :math:`k` is the posterior probability
+
+.. math::
+
+   p_{ik} = \frac{w_k\, \mathcal{N}_k(\boldsymbol\mu_i)}{\sum_j w_j\, \mathcal{N}_j(\boldsymbol\mu_i)},
+
+averaged over the chain: every star gets one probability per component, summing to one
+(:func:`~mgcs_pytools.mcmc.get_component_membership_from_mcmc_chain`). The NGC 6749
+:ref:`tutorial <tutorial-vpd>` uses two components, cluster and field.

@@ -9,6 +9,12 @@ differential reddening correction and decontamination, then inspect and export t
 results. Every setting has a tooltip; the **?** buttons open the matching section of the
 :ref:`parameter reference <gui-parameter-reference>`.
 
+.. note::
+
+   The GUI covers the photometric membership. The proper-motion membership (Gaussian
+   mixture of the vector point diagram, see the :ref:`tutorial <tutorial-vpd>`) is
+   available from Python; its GUI panel is coming soon.
+
 Installation and start
 ----------------------
 
