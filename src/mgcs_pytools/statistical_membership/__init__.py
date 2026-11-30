@@ -4,17 +4,52 @@ The decontamination relies on an adaptive Voronoi (CVT) grid in the colour-magni
 diagram, combined with a differential reddening correction.
 """
 
+from .config import ColumnMapping, PhotometricConfig, ReddeningParams, ValidationIssue
 from .cvt_grid import CVTGrid, cvtGrid
-from .dr_correction import ROISelector, compute_differential_reddening
-from .membership import compute_statistical_membership, get_membership, spatial_groupby
+from .dr_correction import (
+    DifferentialReddeningResult,
+    FiducialLine,
+    ROISelector,
+    compute_differential_reddening,
+    differential_reddening,
+    fit_fiducial_line,
+    reddening_angle,
+    rotate_cmd,
+    unrotate_cmd,
+)
+from .extinction import PRESETS as EXTINCTION_PRESETS
+from .extinction import ExtinctionPreset, find_preset
+from .membership import (
+    PipelineCancelled,
+    ProgressReport,
+    compute_statistical_membership,
+    get_membership,
+    spatial_groupby,
+)
 from .region_tools import get_pts_in_regions, get_regions_count
 
 __all__ = [
+    "PhotometricConfig",
+    "ColumnMapping",
+    "ReddeningParams",
+    "ValidationIssue",
+    "EXTINCTION_PRESETS",
+    "ExtinctionPreset",
+    "find_preset",
     "compute_statistical_membership",
+    "ProgressReport",
+    "PipelineCancelled",
     "spatial_groupby",
     "get_membership",
     "compute_differential_reddening",
+    "differential_reddening",
+    "DifferentialReddeningResult",
     "ROISelector",
+    "rotate_cmd",
+    "unrotate_cmd",
+    "reddening_angle",
+    "fit_fiducial_line",
+    "FiducialLine",
     "CVTGrid",
     "cvtGrid",
     "get_regions_count",

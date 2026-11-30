@@ -47,19 +47,26 @@ def _bounded_vor(points: NDArray, bounding_box: Sequence[float] | NDArray) -> Vo
 
     vor = Voronoi(all_points)
 
-    # Filter regions that are completely within bounding box
-    regions = []
-    for region in vor.regions:
-        if not region or -1 in region:
-            continue
-        v = vor.vertices[region]
-        if (
-            np.all(v[:, 0] >= xmin - eps)
-            and np.all(v[:, 0] <= xmax + eps)
-            and np.all(v[:, 1] >= ymin - eps)
-            and np.all(v[:, 1] <= ymax + eps)
-        ):
-            regions.append(region)
+    # Keep the regions whose vertices all lie inside the bounding box (vectorized check).
+    # The vertex index -1 (vertex at infinity) maps to the trailing False of `inside`.
+    v = vor.vertices
+    inside = np.append(
+        (v[:, 0] >= xmin - eps)
+        & (v[:, 0] <= xmax + eps)
+        & (v[:, 1] >= ymin - eps)
+        & (v[:, 1] <= ymax + eps),
+        False,
+    )
+    candidates = [region for region in vor.regions if region]
+    regions: list[list[int]] = []
+    if candidates:
+        lengths = np.fromiter((len(r) for r in candidates), dtype=np.intp, count=len(candidates))
+        flat = np.fromiter(
+            (idx for r in candidates for idx in r), dtype=np.intp, count=int(lengths.sum())
+        )
+        starts = np.concatenate(([0], np.cumsum(lengths)[:-1]))
+        all_inside = np.minimum.reduceat(inside[flat], starts)
+        regions = [r for r, ok in zip(candidates, all_inside) if ok]
 
     vor.filtered_points = points_center
     vor.filtered_regions = regions
@@ -145,13 +152,21 @@ def _cvt_vor(
     return vor, np.array(centroids)
 
 
-def _aggregate_regions(regions: NDArray) -> NDArray:
+def _aggregate_regions(regions: NDArray, max_area_ratio: float | None = 10.0) -> NDArray:
     """Aggregate adjacent regions based on area ordering and spatial adjacency.
+
+    Each region, from the smallest, absorbs its free neighbors whose area is at most
+    ``max_area_ratio`` times its own. The limit keeps small cells of dense CMD sequences
+    from being merged with the large, almost empty cells around them (which would
+    erode the edges of the sequences).
 
     Parameters
     ----------
     regions : NDArray
         Array of Shapely Polygon regions.
+    max_area_ratio : float or None, optional
+        Maximum area ratio between a neighbor and the region absorbing it; None disables
+        the limit. Default is 10.
 
     Returns
     -------
@@ -177,9 +192,11 @@ def _aggregate_regions(regions: NDArray) -> NDArray:
         neighbors = ktree_regions.query(reg, predicate="touches")
         valid_neighbors = [idx for idx in neighbors if idx not in touched_set]
 
-        # Filter out regions that are excessively larger (> 10x area)
+        # Filter out regions that are excessively larger than this one
         filtered_neighbors = [
-            idx for idx in valid_neighbors if sorted_regions[idx].area <= 10.0 * reg.area
+            idx
+            for idx in valid_neighbors
+            if max_area_ratio is None or sorted_regions[idx].area <= max_area_ratio * reg.area
         ]
 
         touched_set.add(i)
@@ -194,7 +211,12 @@ def _aggregate_regions(regions: NDArray) -> NDArray:
     return np.array(joint_regions)
 
 
-def _dilate_grid(regions: NDArray, points: NDArray, target_median: float) -> NDArray:
+def _dilate_grid(
+    regions: NDArray,
+    points: NDArray,
+    target_median: float,
+    max_area_ratio: float | None = 10.0,
+) -> NDArray:
     """Dilate grid by aggregating regions until a target median points per region is reached.
 
     Parameters
@@ -205,6 +227,8 @@ def _dilate_grid(regions: NDArray, points: NDArray, target_median: float) -> NDA
         Point coordinates (N, 2).
     target_median : float
         Target median points per region.
+    max_area_ratio : float or None, optional
+        See :func:`_aggregate_regions`. Default is 10.
 
     Returns
     -------
@@ -214,13 +238,16 @@ def _dilate_grid(regions: NDArray, points: NDArray, target_median: float) -> NDA
     joint_regions = np.array(regions)
 
     while True:
-        joint_regions = _aggregate_regions(joint_regions)
+        previous = len(joint_regions)
+        joint_regions = _aggregate_regions(joint_regions, max_area_ratio)
         counts = get_regions_count(joint_regions, points)
         if len(counts) == 0:
             break
         counts_arr = np.array(counts)
         if np.median(counts_arr[:, 1]) >= target_median:
             break
+        if len(joint_regions) == previous:
+            break  # no merge possible with this area ratio
 
     return joint_regions
 
@@ -302,6 +329,9 @@ class CVTGrid:
         Whether to dilate cells to meet minimum star counts. Default is False.
     target_median : int, optional
         Median number of stars per cell threshold for dilation. Default is 3.
+    max_merge_area_ratio : float or None, optional
+        Maximum area ratio of two cells merged by the dilation (None: no limit).
+        Default is 10.
 
     Attributes
     ----------
@@ -333,6 +363,7 @@ class CVTGrid:
         pady: float = 0.01,
         dilate: bool = False,
         target_median: int = 3,
+        max_merge_area_ratio: float | None = 10.0,
     ) -> None:
         self.which = which
         self.points = points
@@ -342,7 +373,11 @@ class CVTGrid:
             self.grid = np.array(
                 [Polygon(self.cvor.vertices[reg]) for reg in self.cvor.filtered_regions]
             )
-            self.dilated_grid = _dilate_grid(self.grid, points, target_median) if dilate else None
+            self.dilated_grid = (
+                _dilate_grid(self.grid, points, target_median, max_merge_area_ratio)
+                if dilate
+                else None
+            )
         elif which == "wkmeans":
             weights = generate_weights(points)
             centroids = generate_centroids(points, points_per_bin=target_median, weights=weights)

@@ -29,6 +29,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gui = [
+    "PySide6-Essentials>=6.6",
+]
 numba = [
     "numba>=0.59.0",
 ]
@@ -43,16 +46,20 @@ dev = [
     "pytest-cov>=4.1.0",
     "ruff>=0.4.0",
     "mypy>=1.10.0",
+    "pytest-qt>=4.4",
+    "PySide6-Essentials>=6.6",
+    "docutils>=0.20",
 ]
 
 [project.scripts]
 mgcs-docs = "mgcs_pytools.docs:open_docs_cli"
+mgcs-gui = "mgcs_pytools.gui.app:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
-"mgcs_pytools" = ["_docs_html/**/*"]
+"mgcs_pytools" = ["_docs_html/**/*", "gui/resources/*.svg"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -60,6 +67,9 @@ where = ["src"]
 [dependency-groups]
 dev = [
     "pytest>=9.1.1",
+    "pytest-qt>=4.4",
+    "PySide6-Essentials>=6.6",
+    "docutils>=0.20",
 ]
 
 [project.urls]

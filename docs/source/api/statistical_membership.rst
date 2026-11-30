@@ -3,6 +3,26 @@ Statistical Membership & Reddening (``mgcs_pytools.statistical_membership``)
 
 .. automodule:: mgcs_pytools.statistical_membership
 
+Configuration
+-------------
+See also the :ref:`parameter reference <gui-parameter-reference>`.
+
+.. autoclass:: mgcs_pytools.statistical_membership.PhotometricConfig
+   :members: recommended, validate, validate_catalogs, pipeline_kwargs, to_dict, from_dict, to_json, from_json
+
+.. autoclass:: mgcs_pytools.statistical_membership.ColumnMapping
+   :members:
+
+.. autoclass:: mgcs_pytools.statistical_membership.ReddeningParams
+   :members:
+
+.. autoclass:: mgcs_pytools.statistical_membership.ValidationIssue
+
+Extinction presets
+------------------
+.. automodule:: mgcs_pytools.statistical_membership.extinction
+   :members: ExtinctionPreset, find_preset, PRESETS
+
 Centroidal Voronoi Tessellation (CVT) Grid
 ------------------------------------------
 .. autoclass:: mgcs_pytools.statistical_membership.CVTGrid
@@ -13,10 +33,15 @@ Centroidal Voronoi Tessellation (CVT) Grid
 Statistical Membership Decontamination
 --------------------------------------
 .. autofunction:: mgcs_pytools.statistical_membership.compute_statistical_membership
+.. autoclass:: mgcs_pytools.statistical_membership.ProgressReport
+.. autoexception:: mgcs_pytools.statistical_membership.PipelineCancelled
 
-Spatial Grouping
-----------------
+Spatial Grouping and Coordinates
+--------------------------------
 .. autofunction:: mgcs_pytools.statistical_membership.spatial_groupby
+.. autofunction:: mgcs_pytools.statistical_membership.coordinates.to_tangent_arcsec
+.. autofunction:: mgcs_pytools.statistical_membership.coordinates.frame_center
+.. autofunction:: mgcs_pytools.statistical_membership.coordinates.footprint_area
 
 Cell Membership Probabilities
 -----------------------------
@@ -24,6 +49,17 @@ Cell Membership Probabilities
 
 Differential Reddening Correction
 ---------------------------------
+.. autofunction:: mgcs_pytools.statistical_membership.differential_reddening
+.. autoclass:: mgcs_pytools.statistical_membership.DifferentialReddeningResult
+.. autofunction:: mgcs_pytools.statistical_membership.rotate_cmd
+.. autofunction:: mgcs_pytools.statistical_membership.unrotate_cmd
+.. autofunction:: mgcs_pytools.statistical_membership.reddening_angle
+.. autofunction:: mgcs_pytools.statistical_membership.fit_fiducial_line
+.. autoclass:: mgcs_pytools.statistical_membership.FiducialLine
+
+``compute_differential_reddening`` is kept for compatibility: it returns the same results
+as a tuple.
+
 .. autofunction:: mgcs_pytools.statistical_membership.compute_differential_reddening
 
 Interactive Region of Interest (ROI) Selector

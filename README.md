@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/source/_static/images/logo.svg" alt="MGCS_pytools logo" width="140"></p>
+
 # MGCS_pytools
 
 **Scientific Python tools for the Missing Globular Cluster Survey ([D. Massari et al. 2025](https://doi.org/10.1051/0004-6361/202554007))**
@@ -23,7 +25,7 @@ The library is structured into three core subpackages plus an offline documentat
    - Combines statistical subtraction (`compute_statistical_membership`, `get_membership`, `spatial_groupby`) with iterative **differential reddening ($\Delta E(B-V)$)** estimation (`compute_differential_reddening`, `ROISelector`).
    - Outputs the enriched photometric catalog with posterior membership probabilities, differential-reddening-corrected magnitudes, and $\Delta E(B-V)$ map values.
 
-3. **`mgcs_pytools.utils.plotting` — Astrophysical Diagnostic Plotting**
+3. **`mgcs_pytools.plotting` — Astrophysical Diagnostic Plotting**
    - Publication-ready diagnostic figures: Vector Point Diagrams with marginal component distributions, MCMC walker trace and corner plots, CMD Voronoi tessellations, differential reddening maps, and 4-panel membership overviews.
 
 4. **`mgcs_pytools.docs` — Bundled Offline Documentation**
@@ -101,7 +103,7 @@ Run the iterative CMD decontamination and differential reddening pipeline (see [
 
 ```python
 from mgcs_pytools.statistical_membership import compute_statistical_membership
-from mgcs_pytools.utils import plotting as utplot
+from mgcs_pytools import plotting as mplot
 
 dr_params = {
     "rband1": 1.32,  # A(lambda)/A(V) extinction ratio in band 1
@@ -127,7 +129,7 @@ df_output = compute_statistical_membership(
 )
 
 # Visualize 4-panel membership overview
-fig = utplot.plot_membership_overview(
+fig = mplot.plot_membership_overview(
     btarget=df_output["mag_b_drcorr"],
     vtarget=df_output["mag_v_drcorr"],
     bfield=df_field["mag_b"],
@@ -135,6 +137,27 @@ fig = utplot.plot_membership_overview(
     membership=df_output["membership"],
 )
 ```
+
+---
+
+## Graphical Interface
+
+A graphical interface runs the photometric membership workflow. Install the optional dependencies and start it with:
+
+```bash
+pip install "mgcs-pytools[gui]"
+mgcs-gui
+```
+
+The interface guides you through five steps:
+
+1. **Data**: load the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), select their rows and map the columns.
+2. **Parameters**: extinction ratios (with HST filter presets), spatial regions and decontamination settings, each with a tooltip.
+3. **Region of interest**: pick the turn-off on the CMD and draw the reference main-sequence region on the rotated CMD.
+4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.
+5. **Results**: adjust the membership threshold and export the catalog, the figures and an equivalent Python script.
+
+Sessions can be saved and reopened (`.mgcs.json`). The *GUI user guide* and the *parameter reference* of the documentation (`mgcs-docs`, or **Help** in the GUI) describe every step and parameter; **F1** opens the page of the current step.
 
 ---
 
