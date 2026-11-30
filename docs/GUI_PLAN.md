@@ -288,7 +288,10 @@ Set alternativo opzionale **"Fitzpatrick 99 (Schlafly & Finkbeiner 2011)"**, da 
 
 ## 5quinquies. Nuove proposte (in attesa di consenso)
 
-6. **Soglia di correzione per stella invece che globale.** Oggi si corregge una stella se |ΔE| > 2σ della distribuzione di *tutte* le correzioni. Questa soglia non dipende dall'incertezza della singola stima, ed è per questo che con molte iterazioni il rumore si accumula. Proposta: stimare l'incertezza di ogni correzione dalla dispersione dei suoi vicini di riferimento (MAD / √n_ref) e correggere solo dove |ΔE| > k · σ_stella. È un vero filtro del rumore, coerente con l'intento originale. Da validare su sintetico (con reddening debole e forte) e su NGC 6749.
+6. ✅ **Soglia di correzione per stella** (`feat(dr)`, default `threshold_mode="per_star"`, `threshold_sigma=2`). Una correzione viene applicata se supera 2 volte la propria incertezza (errore standard della mediana dei vicini, stimato con il MAD). `"global"` riproduce esattamente l'algoritmo precedente.
+   - Sintetico con reddening forte: iterazioni 14/20 → 4/6, rms per stella del ΔE 0.037/0.046 → 0.018/0.021, correlazione con la mappa iniettata 0.82/0.80 → 0.96/0.94.
+   - Reddening debole: equivalente.
+   - NGC 6749: equivalente entro il rumore (AUC 0.815/0.822 contro 0.824/0.819).
 7. **Rapporto 10× come parametro** (`max_merge_area_ratio`, default 10), per adattarlo a CMD con densità molto diverse.
 8. **Binning di Cappellari & Copin (2003)** (bin accretion + regolarizzazione CVT, pensato per celle con statistica uniforme): un esperimento più ampio, da fare dopo la GUI.
 
