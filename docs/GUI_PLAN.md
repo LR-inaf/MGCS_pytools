@@ -132,7 +132,9 @@ Stato: completata sul branch `feat/io` (da `feat/gui`). Verificata sui tre catal
 - `write_catalog(df, path, format=None)` per gli stessi formati.
 - Test con file temporanei per ogni formato.
 
-### Fase 5 — Scheletro GUI
+### Fase 5 — Scheletro GUI ✅
+Stato: completata sul branch `feat/gui-skeleton`. Dipendenza: `PySide6-Essentials`, senza i moduli aggiuntivi pesanti come WebEngine. Pagina "Data" funzionante su NGC 6749; gli step 2–5 sono segnaposto.
+
 - Extra `[gui] = ["PySide6>=6.6"]`, script `mgcs-gui = "mgcs_pytools.gui.app:main"`; `pytest-qt` e PySide6 nel gruppo dev.
 - Finestra principale, stepper, pannello cataloghi, pannello log, canvas matplotlib, menu Aiuto (documentazione offline, citazione, informazioni), salvataggio/caricamento sessione, file recenti.
 
