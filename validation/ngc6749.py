@@ -1,0 +1,188 @@
+"""Validate the photometric membership pipeline against the NGC 6749 results of paper II.
+
+Reference: "The Hubble Missing Globular Cluster Survey. II.", A&A 707, A258 (2026).
+
+The script needs the (non versioned) catalogs in ``test_catalogs/``:
+
+- ``NGC6749.CAT.v1``: HST photometry of the target (ACS/WFC) and parallel (WFC3/UVIS) fields;
+- ``NGC6749_cat_v1_membership_paper.csv``: per-star results published in the paper
+  (``membership_phot``, ``membership_kin``, ``delta_ebv``).
+
+Run from the repository root::
+
+    uv run python validation/ngc6749.py [--seed N] [--method montecarlo|analytical]
+
+A summary is printed and saved, together with the per-star output, in
+``test_catalogs/validation/``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from mgcs_pytools.statistical_membership import compute_statistical_membership
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG_DIR = ROOT / "test_catalogs"
+HST_CATALOG = CATALOG_DIR / "NGC6749.CAT.v1"
+REFERENCE_CATALOG = CATALOG_DIR / "NGC6749_cat_v1_membership_paper.csv"
+OUTPUT_DIR = CATALOG_DIR / "validation"
+
+# Parameters of the run published in paper II (see docs/GUI_PLAN.md, section 5)
+DR_PARAMS: dict[str, Any] = {
+    "rband1": 0.903,  # A(F606W)/A(V)
+    "rband2": 0.597,  # A(F814W)/A(V)
+    "TO_mag": 22.0,
+    "TO_color": 1.75,
+    "nref": 20,
+    "ord_step": 0.2,
+}
+ROI = np.array([[1.0, 0.40], [2.1, 0.40], [0.3, -0.05], [-0.2, -0.05]])
+WFC3_UVIS_SIDE_ARCSEC = 163.0
+PIPELINE_KWARGS: dict[str, Any] = {
+    "target_mag_col": ["m6061c", "m8141c"],
+    "target_mag_col_error": ["sm6061", "sm8141"],
+    "field_mag_col": ["m6062c", "m8142c"],
+    "parallel_fov": (WFC3_UVIS_SIDE_ARCSEC / 3600.0) ** 2,  # deg^2
+    "racol": "ra",
+    "deccol": "dec",
+    "minstars": 1000,
+    "min_star_per_cell": 3,
+    "member_threshold": 0.6,
+    "which_voronoi": "dilation",
+    "do_dilation": True,
+}
+
+# Values published in the paper
+PAPER = {"n_stars": 50097, "n_phot_above_0.8": 41838, "n_kin_above_0.8": 1416}
+
+
+def read_hst_catalog(path: Path) -> pd.DataFrame:
+    """Read a whitespace-separated HST catalog whose header has ``name(N)`` columns."""
+    with path.open() as fh:
+        names = [re.sub(r"\(\d+\)$", "", h) for h in fh.readline().split()]
+    return pd.read_csv(path, sep=r"\s+", skiprows=1, names=names)
+
+
+def select_fields(cat: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split the HST catalog into target (cluster) and parallel field stars."""
+    good = cat[cat["oktot"] == 1]
+    df_cluster = good[good["m6061c"] != 0.0].reset_index(drop=True)
+    df_field = good[good["m6062c"] != 0.0].reset_index(drop=True)
+    return df_cluster, df_field
+
+
+class _IterationCounter(logging.Handler):
+    """Count the pipeline iterations from its log records."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.INFO)
+        self.iterations = 0
+
+    def emit(self, record: logging.LogRecord) -> None:
+        if record.getMessage().startswith("ITERATION"):
+            self.iterations += 1
+
+
+def compare(result: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float | list[float]]:
+    """Compute summary statistics of the new run and of its agreement with the paper."""
+    p_new = result["membership"].to_numpy()
+    p_ref = reference["membership_phot"].to_numpy()
+    kin = reference["membership_kin"].to_numpy()
+    e_new = result["delta_ebv"].to_numpy()
+    e_ref = reference["delta_ebv"].to_numpy()
+    kin_members = kin > 0.8
+    q_new = np.percentile(p_new, [16, 50, 84])
+    q_ref = np.percentile(p_ref, [16, 50, 84])
+    return {
+        "n_stars": int(len(p_new)),
+        "n_phot_above_0.8_new": int((p_new > 0.8).sum()),
+        "n_phot_above_0.8_ref": int((p_ref > 0.8).sum()),
+        "q16_q50_q84_new": [round(float(q), 3) for q in q_new],
+        "q16_q50_q84_ref": [round(float(q), 3) for q in q_ref],
+        "membership_corr": float(np.corrcoef(p_new, p_ref)[0, 1]),
+        "membership_mean_abs_diff": float(np.abs(p_new - p_ref).mean()),
+        "same_class_at_0.8": float(((p_new > 0.8) == (p_ref > 0.8)).mean()),
+        "kin_members_with_phot_above_0.8_new": float((p_new[kin_members] > 0.8).mean()),
+        "kin_members_with_phot_above_0.8_ref": float((p_ref[kin_members] > 0.8).mean()),
+        "delta_ebv_corr": float(np.corrcoef(e_new, e_ref)[0, 1]),
+        "delta_ebv_rms_diff": float(np.sqrt(np.mean((e_new - e_ref) ** 2))),
+        "delta_ebv_std_new": float(e_new.std()),
+        "delta_ebv_std_ref": float(e_ref.std()),
+    }
+
+
+def main() -> None:
+    """Run the pipeline on NGC 6749 and compare with the published results."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--seed", type=int, default=0, help="NumPy seed (Monte Carlo)")
+    parser.add_argument("--method", default="montecarlo", choices=["montecarlo", "analytical"])
+    parser.add_argument("--iter", type=int, default=100, help="Monte Carlo realizations")
+    parser.add_argument("--max-iter", type=int, default=20, help="maximum pipeline iterations")
+    parser.add_argument(
+        "--parallel-side",
+        type=float,
+        default=WFC3_UVIS_SIDE_ARCSEC,
+        help="side of the parallel field used to rescale field counts [arcsec]",
+    )
+    args = parser.parse_args()
+
+    for path in (HST_CATALOG, REFERENCE_CATALOG):
+        if not path.is_file():
+            raise SystemExit(f"Missing catalog: {path}")
+
+    df_cluster, df_field = select_fields(read_hst_catalog(HST_CATALOG))
+    reference = pd.read_csv(REFERENCE_CATALOG)
+    if len(reference) != len(df_cluster) or not np.allclose(
+        reference["ra(1)"].to_numpy(), df_cluster["ra"].to_numpy(), rtol=0, atol=1e-9
+    ):
+        raise SystemExit("The reference catalog is not aligned with the selected target stars.")
+    print(f"target stars: {len(df_cluster)}, parallel field stars: {len(df_field)}")
+
+    counter = _IterationCounter()
+    logging.getLogger("mgcs_pytools").addHandler(counter)
+    logging.getLogger("mgcs_pytools").setLevel(logging.INFO)
+
+    np.random.seed(args.seed)
+    t0 = time.perf_counter()
+    result = compute_statistical_membership(
+        df_cluster=df_cluster,
+        df_field=df_field,
+        dr_params=dict(DR_PARAMS),
+        roi=ROI,
+        membership_method=args.method,
+        membership_iter=args.iter,
+        max_iter=args.max_iter,
+        **{**PIPELINE_KWARGS, "parallel_fov": (args.parallel_side / 3600.0) ** 2},
+    )
+    elapsed = time.perf_counter() - t0
+
+    summary: dict[str, Any] = {
+        "seed": args.seed,
+        "method": args.method,
+        "membership_iter": args.iter,
+        "parallel_side_arcsec": args.parallel_side,
+        "pipeline_iterations": counter.iterations,
+        "runtime_s": round(elapsed, 1),
+        "paper": PAPER,
+        **compare(result, reference),
+    }
+    print(json.dumps(summary, indent=2))
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}"
+    result.to_csv(OUTPUT_DIR / f"ngc6749_phot_{tag}.csv", index=False)
+    (OUTPUT_DIR / f"ngc6749_summary_{tag}.json").write_text(json.dumps(summary, indent=2))
+
+
+if __name__ == "__main__":
+    main()
