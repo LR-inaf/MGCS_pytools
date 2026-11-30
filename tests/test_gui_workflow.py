@@ -178,7 +178,9 @@ def test_exported_script_reproduces_the_pipeline(tmp_path: Path, catalogs) -> No
     )
     script = tmp_path / "membership.py"
     output = tmp_path / "out.csv"
-    script.write_text(python_script(session, str(output)), encoding="utf-8")
+    source = python_script(session, str(output))
+    assert "replace_sentinels" not in source  # no missing-value codes: no unused import
+    script.write_text(source, encoding="utf-8")
     runpy.run_path(str(script), run_name="__main__")
     result = pd.read_csv(output)
     assert {"membership", "delta_ebv", "mag1_drcorr"} <= set(result.columns)

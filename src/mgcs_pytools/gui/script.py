@@ -13,12 +13,15 @@ _HEADER = '''"""Photometric membership with MGCS_pytools, exported from the GUI.
 Run it with:  python {name}
 """
 
-from mgcs_pytools.io import read_catalog, replace_sentinels, select_rows, write_catalog
+from mgcs_pytools.io import {io_names}
 from mgcs_pytools.statistical_membership import (
     PhotometricConfig,
     compute_statistical_membership,
 )
 '''
+
+
+_IO_NAMES = ("read_catalog", "replace_sentinels", "select_rows")
 
 
 def _read_lines(var: str, source: CatalogSource, raw: str | None = None) -> list[str]:
@@ -52,7 +55,7 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
         The Python source.
     """
     config: dict[str, Any] = session.config.to_dict()
-    lines = [_HEADER.format(name=name), "# catalogs"]
+    lines = ["", "# catalogs"]  # the header (first line) is added when the imports are known
     if session.parallel_same_file:
         lines.append(f"catalog = {_read_call(session.target)}")
         lines += _read_lines("target", session.target, raw="catalog")
@@ -60,6 +63,8 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
     else:
         lines += _read_lines("target", session.target)
         lines += _read_lines("parallel", session.parallel)
+    used = [n for n in _IO_NAMES if any(f"{n}(" in line for line in lines)] + ["write_catalog"]
+    lines[0] = _HEADER.format(name=name, io_names=", ".join(used))
     lines += [
         "",
         "# configuration (see the parameter reference of the documentation)",
