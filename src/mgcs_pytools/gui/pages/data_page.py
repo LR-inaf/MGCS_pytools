@@ -271,7 +271,7 @@ class DataPage(QWidget):
                 parallel[f1], parallel[f2], ax_p, inverty=False,
                 title=f"Parallel field ({len(parallel):,})", **labels,
             )  # fmt: skip
-            ax_t.set(**_robust_limits(target[b1], target[b2]))
+            ax_t.set(**robust_cmd_limits(target[b1], target[b2]))
         except (KeyError, ValueError, TypeError):
             fig.clear()
         self.canvas.draw()
@@ -298,7 +298,7 @@ class DataPage(QWidget):
         self.parallel.set_source(session.parallel, load=not session.parallel_same_file)
 
 
-def _robust_limits(band1: pd.Series, band2: pd.Series) -> dict[str, tuple[float, float]]:
+def robust_cmd_limits(band1: pd.Series, band2: pd.Series) -> dict[str, tuple[float, float]]:
     """CMD limits enclosing the central 99% of the stars (magnitude axis inverted)."""
     b1 = pd.to_numeric(band1, errors="coerce").to_numpy(dtype=float)
     color = b1 - pd.to_numeric(band2, errors="coerce").to_numpy(dtype=float)

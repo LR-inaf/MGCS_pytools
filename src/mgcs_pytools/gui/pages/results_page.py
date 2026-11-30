@@ -33,6 +33,7 @@ from mgcs_pytools.statistical_membership.config import PhotometricConfig
 from ..script import python_script
 from ..session import Session
 from ..widgets.mpl_canvas import MplCanvas
+from .data_page import robust_cmd_limits
 
 logger = logging.getLogger("mgcs_pytools.gui")
 CATALOG_FILTER = (
@@ -218,13 +219,7 @@ class ResultsPage(QWidget):
 
     def _limits(self) -> dict[str, Any]:
         b1, b2, *_ = self._bands()
-        color = (b1 - b2).to_numpy(dtype=float)
-        mag = b1.to_numpy(dtype=float)
-        ok = np.isfinite(color) & np.isfinite(mag)
-        c_lo, c_hi = np.percentile(color[ok], [0.5, 99.5])
-        m_lo, m_hi = np.percentile(mag[ok], [0.5, 99.5])
-        pad_c, pad_m = 0.1 * (c_hi - c_lo) + 0.05, 0.05 * (m_hi - m_lo) + 0.1
-        return {"xlim": (c_lo - pad_c, c_hi + pad_c), "ylim": (m_hi + pad_m, m_lo - pad_m)}
+        return robust_cmd_limits(b1, b2)
 
     def _draw_overview(self, fig: Figure) -> None:
         assert self._result is not None

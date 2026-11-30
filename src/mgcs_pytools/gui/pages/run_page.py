@@ -30,6 +30,7 @@ from mgcs_pytools.statistical_membership.membership import (
 
 from ..widgets.mpl_canvas import MplCanvas
 from ..workers import FunctionWorker
+from .data_page import robust_cmd_limits
 
 logger = logging.getLogger("mgcs_pytools.gui")
 CANCELLED = "PipelineCancelled"
@@ -261,6 +262,7 @@ class RunPage(QWidget):
                 b1, b2, ax_cmd, color=membership, cmap="coolwarm", alpha=0.6,
                 title="Membership after this iteration", **labels,
             )  # fmt: skip
+        ax_cmd.set(**robust_cmd_limits(b1, b2))
         self.canvas.draw()
 
     def _finish(self) -> None:
