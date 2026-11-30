@@ -47,19 +47,26 @@ def _bounded_vor(points: NDArray, bounding_box: Sequence[float] | NDArray) -> Vo
 
     vor = Voronoi(all_points)
 
-    # Filter regions that are completely within bounding box
-    regions = []
-    for region in vor.regions:
-        if not region or -1 in region:
-            continue
-        v = vor.vertices[region]
-        if (
-            np.all(v[:, 0] >= xmin - eps)
-            and np.all(v[:, 0] <= xmax + eps)
-            and np.all(v[:, 1] >= ymin - eps)
-            and np.all(v[:, 1] <= ymax + eps)
-        ):
-            regions.append(region)
+    # Keep the regions whose vertices all lie inside the bounding box (vectorized check).
+    # The vertex index -1 (vertex at infinity) maps to the trailing False of `inside`.
+    v = vor.vertices
+    inside = np.append(
+        (v[:, 0] >= xmin - eps)
+        & (v[:, 0] <= xmax + eps)
+        & (v[:, 1] >= ymin - eps)
+        & (v[:, 1] <= ymax + eps),
+        False,
+    )
+    candidates = [region for region in vor.regions if region]
+    regions: list[list[int]] = []
+    if candidates:
+        lengths = np.fromiter((len(r) for r in candidates), dtype=np.intp, count=len(candidates))
+        flat = np.fromiter(
+            (idx for r in candidates for idx in r), dtype=np.intp, count=int(lengths.sum())
+        )
+        starts = np.concatenate(([0], np.cumsum(lengths)[:-1]))
+        all_inside = np.minimum.reduceat(inside[flat], starts)
+        regions = [r for r, ok in zip(candidates, all_inside) if ok]
 
     vor.filtered_points = points_center
     vor.filtered_regions = regions
