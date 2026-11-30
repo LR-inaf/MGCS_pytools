@@ -138,3 +138,42 @@ def test_get_membership_zero_field_stars_in_cell():
     assert mem_ana.shape == (7, 2)
     # Stars in region 2 (indices 4, 5, 6) have 0 field stars -> membership must be 1.0
     np.testing.assert_allclose(mem_ana[4:, 1], 1.0)
+
+
+def test_montecarlo_retention_matches_expected_value():
+    from mgcs_pytools.statistical_membership.membership import _montecarlo_retention
+
+    target_counts = np.array([10, 4, 6, 3])
+    field_counts = np.array([2.5, 0.3, 7.0, 0.0])
+    surv = _montecarlo_retention(target_counts, field_counts, 20000, np.random.default_rng(1))
+
+    # expected survival fraction per cell: 1 - E[min(n', tc)] / tc
+    expected = np.array([1 - 2.5 / 10, 1 - 0.3 / 4, 0.0, 1.0])
+    cells = np.repeat(np.arange(4), target_counts)
+    for c, exp in enumerate(expected):
+        np.testing.assert_allclose(surv[cells == c].mean(), exp, atol=0.01)
+    # stars within a cell are exchangeable: every star has the same survival rate
+    np.testing.assert_allclose(surv[cells == 0], 0.75, atol=0.03)
+
+
+def test_montecarlo_retention_is_reproducible_and_chunk_independent():
+    from mgcs_pytools.statistical_membership.membership import _montecarlo_retention
+
+    tc = np.array([5, 8])
+    fc = np.array([1.7, 3.2])
+    a = _montecarlo_retention(tc, fc, 300, np.random.default_rng(7))
+    b = _montecarlo_retention(tc, fc, 300, np.random.default_rng(7))
+    np.testing.assert_array_equal(a, b)
+    # the number of removed stars per realization never depends on the chunking
+    c = _montecarlo_retention(tc, fc, 300, np.random.default_rng(3), max_chunk_elements=13)
+    assert np.all((c >= 0) & (c <= 1))
+    np.testing.assert_allclose(c[:5].mean(), 1 - 1.7 / 5, atol=0.08)
+
+
+def test_get_membership_montecarlo_seed_reproducible():
+    cell_counts = [(1, 10), (2, 5)]
+    cell_points = [(1, list(range(10))), (2, list(range(10, 20)))]
+    kwargs = dict(iter=50, fov_ratio=0.5, method="montecarlo")
+    a = get_membership(cell_counts, cell_points, [1, 2], rng=42, **kwargs)
+    b = get_membership(cell_counts, cell_points, [1, 2], rng=42, **kwargs)
+    np.testing.assert_array_equal(a, b)

@@ -152,7 +152,6 @@ def main() -> None:
     logging.getLogger("mgcs_pytools").addHandler(counter)
     logging.getLogger("mgcs_pytools").setLevel(logging.INFO)
 
-    np.random.seed(args.seed)
     t0 = time.perf_counter()
     result = compute_statistical_membership(
         df_cluster=df_cluster,
@@ -162,6 +161,7 @@ def main() -> None:
         membership_method=args.method,
         membership_iter=args.iter,
         max_iter=args.max_iter,
+        rng=args.seed,
         **{**PIPELINE_KWARGS, "parallel_fov": (args.parallel_side / 3600.0) ** 2},
     )
     elapsed = time.perf_counter() - t0

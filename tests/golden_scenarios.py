@@ -151,7 +151,7 @@ def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame
     scenario : Scenario
         Scenario to run.
     mc_seed : int or None, optional
-        Seed of the global NumPy random state used by the Monte Carlo membership.
+        Seed of the random generator used by the Monte Carlo membership.
         Defaults to ``scenario.seed``.
 
     Returns
@@ -168,7 +168,6 @@ def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame
         "nref": 20,
         "ord_step": 0.1,
     }
-    np.random.seed(scenario.seed if mc_seed is None else mc_seed)
     out = compute_statistical_membership(
         df_cluster=df_cluster.drop(columns="is_member"),
         df_field=df_field,
@@ -188,6 +187,7 @@ def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame
         do_dilation=scenario.do_dilation,
         membership_method=scenario.method,
         max_iter=scenario.max_iter,
+        rng=scenario.seed if mc_seed is None else mc_seed,
     )
     return out.loc[:, list(OUTPUT_COLUMNS)]
 

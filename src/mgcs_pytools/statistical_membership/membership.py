@@ -12,6 +12,7 @@ import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
 from astropy.coordinates import SkyCoord
+from numpy.typing import NDArray
 from pandas import DataFrame
 from scipy.spatial import ConvexHull
 from shapely import Point, Polygon
@@ -168,6 +169,66 @@ def spatial_groupby(
     return groups, subfovs, fov
 
 
+def _montecarlo_retention(
+    target_counts: NDArray,
+    field_counts: NDArray,
+    n_iter: int,
+    rng: np.random.Generator,
+    max_chunk_elements: int = 5_000_000,
+) -> NDArray:
+    """Fraction of Monte Carlo realizations in which each target star survives subtraction.
+
+    In every realization, each cell ``j`` loses ``n'_j`` randomly chosen target stars, where
+    ``n'_j`` is the integer part of the rescaled field count plus a Bernoulli draw on its
+    fractional part (all stars are removed if ``n'_j`` exceeds the cell population).
+
+    The realizations are vectorized: each star gets a uniform random key, the keys are
+    sorted within each cell and the ``n'_j`` stars with the smallest keys are removed, which
+    is equivalent to drawing a random subset of size ``n'_j`` without replacement.
+
+    Parameters
+    ----------
+    target_counts : NDArray
+        Number of target stars in each cell; the stars are assumed to be stored
+        contiguously cell after cell.
+    field_counts : NDArray
+        Rescaled (non integer) number of field stars in each cell.
+    n_iter : int
+        Number of Monte Carlo realizations.
+    rng : numpy.random.Generator
+        Random generator.
+    max_chunk_elements : int, optional
+        Maximum size of the (realizations x stars) arrays processed at once.
+
+    Returns
+    -------
+    NDArray
+        Survival fraction of each star, in the cell-by-cell storage order.
+    """
+    n_cells = len(target_counts)
+    n_stars = int(target_counts.sum())
+    cell_of_star = np.repeat(np.arange(n_cells), target_counts)
+    first_of_cell = np.concatenate(([0], np.cumsum(target_counts)[:-1]))
+    position_in_cell = np.arange(n_stars) - first_of_cell[cell_of_star]
+
+    frac = field_counts % 1
+    whole = field_counts.astype(int)
+
+    retained = np.zeros(n_stars, dtype=np.int64)
+    chunk = max(1, max_chunk_elements // max(n_stars, 1))
+    for start in range(0, n_iter, chunk):
+        k = min(chunk, n_iter - start)
+        n_removed = np.minimum(whole + (rng.random((k, n_cells)) < frac), target_counts)
+        # random order of the stars inside each cell (cells stay contiguous)
+        order = np.argsort(rng.random((k, n_stars)) + cell_of_star, axis=1)
+        removed_slots = position_in_cell < n_removed[:, cell_of_star]
+        removed = np.zeros((k, n_stars), dtype=bool)
+        np.put_along_axis(removed, order, removed_slots, axis=1)
+        retained += k - removed.sum(axis=0)
+
+    return retained / n_iter
+
+
 def get_membership(
     cell_counts: list[tuple[int, int]],
     cell_points: list[tuple[int, list[int]]],
@@ -175,6 +236,7 @@ def get_membership(
     iter: int = 1000,
     fov_ratio: float = 1.0,
     method: str = "analytical",
+    rng: np.random.Generator | int | None = None,
 ) -> np.ndarray:
     """Get the membership of each star.
 
@@ -196,6 +258,9 @@ def get_membership(
         (used to rescale the field counts). Default is 1.0.
     method : {"analytical", "montecarlo"}, optional
         Method to compute probability. Default is "analytical".
+    rng : numpy.random.Generator, int or None, optional
+        Random generator (or seed) used by the ``"montecarlo"`` method. Default is None
+        (fresh, non reproducible generator).
 
     Returns
     -------
@@ -247,38 +312,9 @@ def get_membership(
         return np.column_stack((pts_all_arr, membership_probs))
 
     # montecarlo method
-    p = field_counts_rescaled_arr % 1
-    bias = field_counts_rescaled_arr.astype(int)
-
-    N_cells = len(target_counts_arr)
-    N_stars = len(pts_all_arr)
-    star_retention_counts = np.zeros(N_stars, dtype=int)
-
-    rands = np.random.rand(iter, N_cells)
-    extra_field_stars = (rands < p).astype(int)
-    simulated_field_counts = bias + extra_field_stars
-
-    idx_offsets = (
-        np.concatenate(([0], np.cumsum(target_counts_arr)[:-1]))
-        if len(target_counts_arr) > 0
-        else np.array([])
+    membership_probs = _montecarlo_retention(
+        target_counts_arr, field_counts_rescaled_arr, iter, np.random.default_rng(rng)
     )
-
-    for i in range(iter):
-        cell_field_counts = simulated_field_counts[i]
-
-        for cell_idx in range(N_cells):
-            tc = target_counts_arr[cell_idx]
-            if tc > 0:
-                fc = min(cell_field_counts[cell_idx], tc)
-                keep = tc - fc
-
-                if keep > 0:
-                    keep_idx = np.random.choice(tc, keep, replace=False)
-                    global_idx = idx_offsets[cell_idx] + keep_idx
-                    star_retention_counts[global_idx] += 1
-
-    membership_probs = star_retention_counts / iter
     return np.column_stack((pts_all_arr, membership_probs))
 
 
@@ -303,6 +339,7 @@ def compute_statistical_membership(
     do_dilation: bool = True,
     membership_method: str = "analytical",
     max_iter: int = 20,
+    rng: np.random.Generator | int | None = None,
 ) -> DataFrame:
     """Compute the statistical membership of stars in a cluster field.
 
@@ -381,6 +418,9 @@ def compute_statistical_membership(
     max_iter : int, optional
         Maximum number of differential reddening and decontamination iterations.
         Default is 20.
+    rng : numpy.random.Generator, int or None, optional
+        Random generator (or seed) of the ``"montecarlo"`` membership. Pass an integer
+        for reproducible results. Default is None.
 
     Returns
     -------
@@ -388,6 +428,8 @@ def compute_statistical_membership(
         Copy of ``df_cluster`` with the columns ``membership``, ``delta_ebv`` and the
         differential-reddening corrected magnitudes (``<band>_drcorr``) added.
     """
+    rng = np.random.default_rng(rng)
+
     # make a copy to preserve the original dataframe
     df_cluster = df_cluster.copy()
     df_field = df_field.copy()
@@ -567,6 +609,7 @@ def compute_statistical_membership(
                 membership_iter,
                 fovr,
                 method=membership_method,
+                rng=rng,
             )
 
             if len(membership) > 0:
