@@ -14,6 +14,7 @@ from ._figure import (
     DEFAULT_BAND2_LABEL,
     as_array,
     cmd_labels,
+    foreground,
     new_figure,
 )
 from .cmd import plot_cmd
@@ -185,7 +186,7 @@ def plot_spatial_membership(
         (ax_rej, ~members, "Rejected stars"),
         (ax_memb, members, "Member stars"),
     ):
-        ax.scatter(x[mask], y[mask], s=1, lw=0, c="black", alpha=0.5)
+        ax.scatter(x[mask], y[mask], s=1, lw=0, c=foreground(), alpha=0.5)
         ax.set(title=f"{title} ({mask.sum()})", aspect="equal", **labels)
     if invert_x:
         ax_rej.invert_xaxis()  # shared x axis

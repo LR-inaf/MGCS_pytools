@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.axes import Axes
@@ -64,6 +65,12 @@ def axes_or_new(
         return root_figure(ax), ax
     fig = new_figure(figsize=figsize)
     return fig, fig.add_subplot()
+
+
+def foreground() -> Any:
+    """Color of the stars and lines drawn without a colormap: the text color of the
+    current matplotlib style (black by default, light with a dark style)."""
+    return mpl.rcParams["text.color"]
 
 
 def cmd_labels(band1_label: str, band2_label: str) -> dict[str, Any]:

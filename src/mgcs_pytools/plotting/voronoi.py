@@ -13,7 +13,13 @@ from numpy.typing import ArrayLike, NDArray
 from scipy.spatial import Voronoi, voronoi_plot_2d
 from shapely import Polygon
 
-from ._figure import DEFAULT_BAND1_LABEL, DEFAULT_BAND2_LABEL, axes_or_new, cmd_labels
+from ._figure import (
+    DEFAULT_BAND1_LABEL,
+    DEFAULT_BAND2_LABEL,
+    axes_or_new,
+    cmd_labels,
+    foreground,
+)
 from .cmd import plot_cmd
 
 
@@ -53,7 +59,7 @@ def plot_voronoi_grid(
             values.append(count)
     norm = Normalize(0, max(float(np.max(counts, initial=0.0)), 1.0))
     cells = PolyCollection(polygons, array=np.asarray(values), cmap=cmap, norm=norm)
-    cells.set(edgecolor="black", linewidth=0.3)
+    cells.set(edgecolor=foreground(), linewidth=0.3)
     ax.add_collection(cells)
     ax.autoscale_view()
     fig.colorbar(cells, ax=ax, label="Stars per cell")
