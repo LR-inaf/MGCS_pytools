@@ -256,6 +256,31 @@ Set alternativo opzionale **"Fitzpatrick 99 (Schlafly & Finkbeiner 2011)"**, da 
 - README e `boilerplate.py` usano `rband1=1.32, rband2=1.00`, che corrispondono a F438W/F555W, ma l'esempio è etichettato come B/V generico.
 - `examples/run_photometric_membership.py` usa `rband1=3.1, rband2=2.5`, che sembrano rapporti A/E(B−V) e non A/A_V: poiché il codice moltiplica per 3.1, il fattore verrebbe applicato due volte.
 
+## 5ter. Miglioramenti scientifici del core (approvati il 2026-11-30)
+
+| Commit | Miglioramento | Effetto |
+|---|---|---|
+| `fix(membership)` densità | Densità del campo = N / area del parallelo (prima: cerchio circoscritto, area ×π/2) | `minstars` ora è davvero il numero atteso di stelle di campo per anello. Per NGC 6749 la geometria pubblicata (7 anelli) si ottiene con `minstars` = 1570 |
+| `fix(dr)` vicini | Si esclude dai vicini solo la stella stessa, e solo se è di riferimento | Recupero del ΔE(B−V) sintetico: correlazione 0.728 → 0.752 (analitico), 0.727 → 0.759 (wkmeans) |
+| `fix(regions)` bordi | Una stella sul bordo tra due celle viene contata una sola volta | Nessun effetto su NGC 6749 (nessun caso reale); robustezza per magnitudini arrotondate |
+| `feat(membership)` griglie | `grid_realizations`: media su più griglie costruite dopo aver perturbato le stelle con il loro errore (default 1) | Sintetico, 10 griglie: purezza 0.925 → 0.961, AUC 0.917 → 0.948 |
+
+**Qualità su NGC 6749 senza soglia.** Metrica: AUC con cui p_phot separa i membri cinematici (p_kin > 0.8, 1416 stelle) dai non membri (p_kin < 0.2, 636 stelle).
+
+| Versione | AUC | p_phot medio dei membri PM | p_phot medio dei non membri PM | p > 0.8 |
+|---|---|---|---|---|
+| Catalogo pubblicato | 0.771 | 0.797 | 0.557 | 41 838 |
+| Repo attuale, 1 griglia | 0.807 | 0.770 | 0.342 | ~39 450 |
+| Repo attuale, 10 griglie | **0.83** | 0.755 | 0.355 | ~38 450 (percentili 0.69 / 0.94 / 0.99) |
+
+## 5quater. Ulteriori proposte (in attesa di consenso)
+
+1. **Criterio di convergenza inefficace.** Dalla seconda iterazione la maschera della correction threshold (|ΔE| > 2σ) aggiorna solo il 4–5 % delle stelle. Per questo la mediana dell'incremento di ΔE(B−V) vale esattamente 0, il criterio "mediana < errore fotometrico" è sempre soddisfatto e la pipeline si ferma sempre dopo 3 iterazioni. Inoltre il confronto mescola unità diverse: ΔE(B−V) contro errore in magnitudine. Su NGC 6749: iterazione 1 mediana |ΔE| = 0.041 (spostamento di colore 0.039 mag); iterazioni 2–3 mediana = 0. Proposta: confrontare la mediana di |ΔE| non mascherato, convertita in spostamento di colore (ΔE · R_V · (r1 − r2)), con l'errore di colore mediano; mantenere `max_iter` come limite.
+2. **Maschera della correction threshold.** Dalla seconda iterazione si correggono solo le stelle con incremento > 2σ, le altre restano invariate. È una scelta voluta (evitare di aggiungere rumore) o va rivista, per esempio applicando la correzione a tutte le stelle con un fattore di smorzamento?
+3. **Centro degli anelli.** Oggi è il centro del riquadro del catalogo del target. Per campi non centrati sul cluster serve un centro esplicito, per esempio da Baumgardt & Vasiliev, impostabile nella GUI. Proposta: parametro opzionale `center`, con il default attuale.
+4. **Default di `grid_realizations` e del metodo.** Con più griglie, il metodo `analytical` elimina il rumore Monte Carlo restando mediato sulle griglie. Proposta: nella GUI default 10 griglie + `analytical` (~1–2 min per NGC 6749), nella libreria lasciare 1.
+5. **Filtro "vicino > 10× l'area" nella dilatazione.** Non è descritto nel paper (che dice "si fondono le celle più vicine partendo dalle più piccole"). Va verificato se è voluto.
+
 ## 6. Rischi e note
 
 - PySide6 pesa ~200 MB: per questo è un extra opzionale. Licenza LGPL, compatibile con MIT per uso come dipendenza.
