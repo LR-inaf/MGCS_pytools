@@ -17,8 +17,6 @@ from pandas import DataFrame
 from scipy.spatial import ConvexHull
 from shapely import Point, Polygon
 
-from mgcs_pytools.utils import plotting as utplot
-
 from .coordinates import frame_center, to_tangent_arcsec
 from .cvt_grid import cvtGrid
 from .dr_correction import R_V, differential_reddening
@@ -578,9 +576,10 @@ def _plot_reddening_step(
     ebv: NDArray,
 ) -> None:
     """Legacy interactive plots of the reddening step (``plot_dred=True``)."""
-    _, ax = plt.subplots(layout="constrained")
-    utplot.plot_cmd(df_cluster[band_cols[0]], df_cluster[band_cols[1]], ax)
-    utplot.plot_reddening_map(
+    from mgcs_pytools import plotting
+
+    plotting.plot_cmd(df_cluster[band_cols[0]], df_cluster[band_cols[1]])
+    plotting.plot_reddening_map(
         df_cluster[coord_cols[0]], df_cluster[coord_cols[1]], center[0], center[1], ebv
     )
     plt.draw()
@@ -886,7 +885,9 @@ def compute_statistical_membership(
             )
 
             if plot_voronoi:
-                utplot.plot_cmd_and_vorgrid(b1, b2, regions, points_in_regions)
+                from mgcs_pytools import plotting
+
+                plotting.plot_cmd_and_vorgrid(b1, b2, regions, points_in_regions)
                 plt.draw()
                 plt.pause(1.0)
 

@@ -1,93 +1,192 @@
-import matplotlib as mpl
+import importlib
+import sys
+
 import matplotlib.pyplot as plt
 import numpy as np
+import pytest
+from matplotlib.figure import Figure
+from shapely import MultiPolygon, Polygon
 
-from mgcs_pytools.utils.plotting import (
+from mgcs_pytools import plotting
+from mgcs_pytools.plotting import (
     plot_cmd,
+    plot_cmd_and_vorgrid,
     plot_corner,
+    plot_decontamination_snapshot,
     plot_membership_overview,
+    plot_reddening_map,
+    plot_rotated_cmd,
+    plot_spatial_membership,
+    plot_voronoi_grid,
     plot_vpd_and_mdist_component,
     traceplots,
     univar_norm_pdf,
 )
 
 
-def test_plot_cmd():
-    np.random.seed(42)
-    b = np.random.normal(20, 1, 100)
-    v = np.random.normal(19, 1, 100)
-
-    fig = plot_cmd(b, v)
-    assert isinstance(fig, mpl.figure.Figure)
-    plt.close(fig)
-
-    fig, ax = plt.subplots()
-    ret_fig = plot_cmd(b, v, ax=ax)
-    assert ret_fig == fig
-    plt.close(fig)
+@pytest.fixture(autouse=True)
+def _close_figures():
+    yield
+    plt.close("all")
 
 
-def test_plot_membership_overview():
-    np.random.seed(42)
-    btarget = np.random.uniform(15, 22, 100)
-    vtarget = np.random.uniform(14, 21, 100)
-    bfield = np.random.uniform(15, 22, 80)
-    vfield = np.random.uniform(14, 21, 80)
-    membership = np.random.uniform(0, 1, 100)
-
-    fig = plot_membership_overview(btarget, vtarget, bfield, vfield, membership)
-    assert isinstance(fig, mpl.figure.Figure)
-    plt.close(fig)
-
-
-def test_traceplots():
-    np.random.seed(42)
-    # chain of shape (nsteps, nwalkers, ndim)
-    chain = np.random.randn(50, 10, 4)
-
-    fig = traceplots(chain)
-    assert isinstance(fig, mpl.figure.Figure)
-    plt.close(fig)
+@pytest.fixture
+def cmd_data():
+    rng = np.random.default_rng(42)
+    return {
+        "bt": rng.uniform(15, 22, 200),
+        "vt": rng.uniform(14, 21, 200),
+        "bf": rng.uniform(15, 22, 80),
+        "vf": rng.uniform(14, 21, 80),
+        "p": rng.uniform(0, 1, 200),
+        "ra": 150.0 + rng.uniform(-0.02, 0.02, 200),
+        "dec": -60.0 + rng.uniform(-0.01, 0.01, 200),
+    }
 
 
-def test_plot_corner():
-    np.random.seed(42)
-    # flat chain (nsamples, ndim)
-    chain = np.random.randn(200, 3)
+def _two_component_chain(n: int = 50) -> np.ndarray:
+    rng = np.random.default_rng(0)
+    chain = np.zeros((n, 11))
+    chain[:, [0, 1]] = rng.normal(0, 0.1, (n, 2))
+    chain[:, [2, 3]] = rng.uniform(0.5, 1.0, (n, 2))
+    chain[:, [5, 6]] = rng.normal(2, 0.1, (n, 2))
+    chain[:, [7, 8]] = rng.uniform(1.0, 1.5, (n, 2))
+    chain[:, 10] = rng.uniform(0.4, 0.6, n)
+    return chain
 
-    fig = plot_corner(chain, labels=["a", "b", "c"])
-    assert isinstance(fig, mpl.figure.Figure)
-    plt.close(fig)
+
+def test_plot_cmd_new_figure_and_given_axes(cmd_data):
+    fig = plot_cmd(cmd_data["bt"], cmd_data["vt"])
+    assert isinstance(fig, Figure)
+    assert fig.axes[0].yaxis_inverted()
+
+    fig2, ax = plt.subplots()
+    assert plot_cmd(cmd_data["bt"], cmd_data["vt"], ax=ax, xlabel="c") is fig2
+    assert ax.get_xlabel() == "c"
+
+
+def test_functions_draw_on_a_given_figure_without_creating_pyplot_figures(cmd_data):
+    """A GUI owns its figure: nothing must be created through pyplot."""
+    plt.close("all")
+    d = cmd_data
+    draws = [
+        lambda f: plot_membership_overview(d["bt"], d["vt"], d["bf"], d["vf"], d["p"], fig=f),
+        lambda f: plot_decontamination_snapshot(
+            d["bt"], d["vt"], d["bf"], d["vf"], d["p"], 0.5, fig=f
+        ),
+        lambda f: plot_spatial_membership(d["ra"], d["dec"], d["p"], 0.5, fig=f),
+        lambda f: plot_reddening_map(d["ra"], d["dec"], delta_E_B_V=d["p"] - 0.5, ax=f.subplots()),
+        lambda f: traceplots(np.random.randn(20, 4, 2), fig=f),
+        lambda f: plot_corner(np.random.randn(200, 2), fig=f),
+        lambda f: plot_vpd_and_mdist_component(
+            d["bt"] - 18, d["vt"] - 17, _two_component_chain(), ncomp=2, fig=f
+        ),
+    ]
+    for draw in draws:
+        fig = Figure()
+        assert draw(fig) is fig
+        assert fig.axes
+    assert plt.get_fignums() == []
+
+
+def test_membership_overview_and_snapshot_share_limits(cmd_data):
+    d = cmd_data
+    fig = plot_membership_overview(d["bt"], d["vt"], d["bf"], d["vf"], d["p"], xlim=(0, 2))
+    cmd_axes = fig.axes[:3]
+    assert all(ax.get_xlim() == (0, 2) for ax in cmd_axes)
+    fig = plot_decontamination_snapshot(d["bt"], d["vt"], d["bf"], d["vf"], d["p"], 0.5)
+    titles = [ax.get_title() for ax in fig.axes]
+    n_members = int((d["p"] > 0.5).sum())
+    assert f"Members ({n_members})" in titles
+    assert all(ax.yaxis_inverted() for ax in fig.axes)
+
+
+def test_spatial_plots_use_arcsec_offsets_with_east_left(cmd_data):
+    d = cmd_data
+    fig = plot_reddening_map(d["ra"], d["dec"], delta_E_B_V=d["p"] - 0.3)
+    ax = fig.axes[0]
+    assert ax.xaxis_inverted()
+    assert "arcsec" in ax.get_xlabel()
+    # 0.04 deg of RA at Dec = -60 deg span 72 arcsec
+    assert 60 < abs(np.diff(ax.get_xlim())[0]) < 90
+    # symmetric color scale around zero
+    vmin, vmax = ax.collections[0].get_clim()
+    assert vmin == pytest.approx(-vmax)
+    assert vmax == pytest.approx(np.abs(d["p"] - 0.3).max())
+
+    fig = plot_spatial_membership(d["ra"], d["dec"], d["p"], 0.5, frame="detector")
+    assert not fig.axes[0].xaxis_inverted()
+    assert "pixel" in fig.axes[0].get_xlabel()
+
+
+def test_reddening_map_requires_values(cmd_data):
+    with pytest.raises(ValueError, match="delta_E_B_V"):
+        plot_reddening_map(cmd_data["ra"], cmd_data["dec"])
+
+
+def test_voronoi_grid_handles_multipolygons():
+    square = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    split = MultiPolygon([Polygon([(2, 0), (3, 0), (3, 1)]), Polygon([(4, 0), (5, 0), (5, 1)])])
+    fig = plot_voronoi_grid([square, split], [(0, [0, 1, 2]), (1, [3])])
+    collection = fig.axes[0].collections[0]
+    np.testing.assert_array_equal(collection.get_array(), [3, 1, 1])
+    fig = plot_cmd_and_vorgrid(np.array([0.5]), np.array([0.0]), [square], [(0, [0])])
+    assert fig.axes[0].yaxis_inverted()
+
+
+def test_rotated_cmd_with_roi_and_fiducial():
+    rng = np.random.default_rng(1)
+    abscissa, ordinate = rng.normal(0, 0.1, 300), rng.uniform(0, 1, 300)
+    roi = [(-0.3, 0.1), (0.3, 0.1), (0.3, 0.9), (-0.3, 0.9)]
+    fig = plot_rotated_cmd(
+        abscissa, ordinate, roi=roi, fiducial=lambda y: 0 * y, reference=ordinate > 0.5
+    )
+    ax = fig.axes[0]
+    assert len(ax.patches) == 1
+    line = ax.lines[0]
+    assert line.get_ydata().min() == pytest.approx(0.1)
+    assert line.get_ydata().max() == pytest.approx(0.9)
+
+
+def test_traceplots_single_parameter_and_validation():
+    chain = np.random.randn(30, 5, 3)
+    fig = traceplots(chain, useparams=[1], burnin=5)
+    assert len(fig.axes) == 1
+    with pytest.raises(ValueError, match="labels"):
+        traceplots(chain, labels=["a"])
+    with pytest.raises(ValueError, match="axes"):
+        traceplots(chain, naxes=(1, 1))
 
 
 def test_univar_norm_pdf():
-    x = np.linspace(-3, 3, 100)
+    x = np.linspace(-3, 3, 101)
     pdf = univar_norm_pdf(x, 0.0, 1.0)
-    assert len(pdf) == 100
-    assert np.isclose(pdf[50], 1.0 / np.sqrt(2 * np.pi), atol=0.05)
+    assert pdf.shape == (101,)
+    assert np.isclose(pdf[50], 1.0 / np.sqrt(2 * np.pi))
+    assert univar_norm_pdf(x, [0.0, 1.0], 1.0, w=[0.5, 0.5]).shape == (2, 101)
+    with pytest.raises(ValueError):
+        univar_norm_pdf(x, [0.0, 1.0], [1.0, 1.0, 1.0])
 
 
-def test_plot_vpd_and_mdist_component():
-    np.random.seed(42)
-    # fake chain: (nsamples, 11) for 2 components (5 params each + 1 weight)
-    # [mux1, muy1, s1, s2, rho1, mux2, muy2, s3, s4, rho2, w1]
-    chain = np.zeros((50, 11))
-    chain[:, 0] = np.random.normal(0, 0.1, 50)
-    chain[:, 1] = np.random.normal(0, 0.1, 50)
-    chain[:, 2] = np.random.uniform(0.5, 1.0, 50)
-    chain[:, 3] = np.random.uniform(0.5, 1.0, 50)
-    chain[:, 4] = np.random.uniform(-0.1, 0.1, 50)
-    chain[:, 5] = np.random.normal(2, 0.1, 50)
-    chain[:, 6] = np.random.normal(2, 0.1, 50)
-    chain[:, 7] = np.random.uniform(1.0, 1.5, 50)
-    chain[:, 8] = np.random.uniform(1.0, 1.5, 50)
-    chain[:, 9] = np.random.uniform(-0.1, 0.1, 50)
-    chain[:, 10] = np.random.uniform(0.4, 0.6, 50)
+def test_vpd_weights_default_to_the_chain_columns():
+    rng = np.random.default_rng(2)
+    chain = _two_component_chain()
+    x, y = rng.normal(0, 1, 100), rng.normal(0, 1, 100)
+    explicit = plot_vpd_and_mdist_component(x, y, chain, ncomp=2, w=chain[:, -1:].T)
+    implicit = plot_vpd_and_mdist_component(x, y, chain, ncomp=2)
 
-    # fake data: (N, 4) -> [pm_ra, pm_dec, epm_ra, epm_dec]
-    data = np.random.randn(100, 4)
-    data[:, 2:] = 0.05
+    def band(fig):
+        return fig.axes[1].collections[0].get_paths()[0].vertices
 
-    fig = plot_vpd_and_mdist_component(data[:, 0], data[:, 1], chain, ncomp=2)
-    assert isinstance(fig, mpl.figure.Figure)
-    plt.close(fig)
+    np.testing.assert_allclose(band(explicit), band(implicit))
+    with pytest.raises(ValueError, match="one entry per component"):
+        plot_vpd_and_mdist_component(x, y, chain, ncomp=2, component_labels=["a"])
+
+
+def test_deprecated_utils_plotting_still_works():
+    sys.modules.pop("mgcs_pytools.utils.plotting", None)
+    with pytest.warns(DeprecationWarning, match="mgcs_pytools.plotting"):
+        legacy = importlib.import_module("mgcs_pytools.utils.plotting")
+    for name in plotting.__all__:
+        assert getattr(legacy, name) is getattr(plotting, name)
+    assert legacy.plot_differential_reddening_map is plot_reddening_map
