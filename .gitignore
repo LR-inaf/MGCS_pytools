@@ -46,3 +46,6 @@ mcp_config.json
 # Sphinx documentation build outputs
 src/mgcs_pytools/_docs_html/
 docs/build/
+
+# Local test catalogs (large, not distributed)
+test_catalogs/
