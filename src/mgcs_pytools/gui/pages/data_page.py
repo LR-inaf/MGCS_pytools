@@ -163,6 +163,8 @@ class DataPage(QWidget):
         guesses = guess_columns(target_cols)
         for role, combo in self.column_combos.items():
             choices = parallel_cols if role in _PARALLEL_ROLES else target_cols
+            if not choices:
+                continue  # catalog not loaded yet: keep the choice (e.g. from a session)
             current = combo.currentText()
             combo.blockSignals(True)
             combo.clear()
@@ -209,12 +211,33 @@ class DataPage(QWidget):
         if unset:
             return [ValidationIssue("columns", "Choose the columns: " + ", ".join(unset) + ".")]
         config = PhotometricConfig(columns=mapping)
-        issues = config.validate_catalogs(target, parallel)
+        issues = self._selection_issues(mapping)
+        issues += config.validate_catalogs(target, parallel)
         issues += _nan_warnings(target, mapping.target_columns(), "target")
         issues += _nan_warnings(parallel, mapping.field_columns(), "parallel field")
+        issues += _sentinel_warnings(target, [mapping.target_band1, mapping.target_band2], "target")
+        issues += _sentinel_warnings(
+            parallel, [mapping.field_band1, mapping.field_band2], "parallel field"
+        )
         if len(target) == 0 or len(parallel) == 0:
             issues.append(ValidationIssue("catalogs", "A row selection keeps no stars."))
         return issues
+
+    def _selection_issues(self, mapping: ColumnMapping) -> list[ValidationIssue]:
+        """With a shared file, the target and parallel rows must be selected differently."""
+        if not self.same_file.isChecked():
+            return []
+        if self.target.query_edit.text().strip() != self.parallel.query_edit.text().strip():
+            return []
+        return [
+            ValidationIssue(
+                "catalogs",
+                "Target and parallel field come from the same file with the same row "
+                "selection, so they contain the same stars. Write a row selection for each, "
+                f"e.g. '{mapping.target_band1} > 0' for the target and "
+                f"'{mapping.field_band1} > 0' for the parallel field.",
+            )
+        ]
 
     def is_ready(self) -> bool:
         """True when catalogs and columns are valid."""
@@ -291,6 +314,31 @@ def _robust_limits(band1: pd.Series, band2: pd.Series) -> dict[str, tuple[float,
 def _columns(df: pd.DataFrame | None) -> list[str]:
     """Column names of a catalog (empty when not loaded)."""
     return [] if df is None else [str(c) for c in df.columns]
+
+
+SENTINEL_MAGNITUDE = 90.0
+"""Magnitudes at or above this value (or exactly 0) are usually missing-value codes."""
+
+
+def _sentinel_warnings(df: pd.DataFrame, bands: list[str], name: str) -> list[ValidationIssue]:
+    """Warn about magnitudes equal to 0 or >= 90, typical codes of a missing measurement."""
+    issues = []
+    for band in bands:
+        if band not in df.columns:
+            continue
+        mag = pd.to_numeric(df[band], errors="coerce").to_numpy(dtype=float)
+        n_bad = int(((mag == 0) | (mag >= SENTINEL_MAGNITUDE)).sum())
+        if n_bad:
+            issues.append(
+                ValidationIssue(
+                    "columns",
+                    f"{n_bad:,} {name} stars have {band} = 0 or >= {SENTINEL_MAGNITUDE:g}, "
+                    f"usually a missing-value code: exclude them with the row selection "
+                    f"(e.g. '{band} > 0') or the missing-value codes.",
+                    severity="warning",
+                )
+            )
+    return issues
 
 
 def _nan_warnings(df: pd.DataFrame, columns: list[str], name: str) -> list[ValidationIssue]:
