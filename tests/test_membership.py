@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -94,16 +95,15 @@ def test_compute_statistical_membership():
 
     # We patch the dr correction so it converges immediately
     with (
-        patch(
-            "mgcs_pytools.statistical_membership.membership.compute_differential_reddening"
-        ) as mock_dr,
+        patch("mgcs_pytools.statistical_membership.membership.differential_reddening") as mock_dr,
         patch("matplotlib.pyplot.pause"),
     ):
-        mock_dr.return_value = (
-            df_cluster["mag1"],
-            df_cluster["mag2"],
-            np.zeros(200),
-            None,
+        mock_dr.return_value = SimpleNamespace(
+            band1=df_cluster["mag1"],
+            band2=df_cluster["mag2"],
+            delta_ebv=np.zeros(200),
+            delta_ebv_estimated=np.zeros(200),
+            roi=None,
         )
 
         try:
@@ -230,3 +230,12 @@ def test_grid_realizations_average_is_reproducible_and_valid() -> None:
     # averaging over jittered grids changes the per-star values but not the global picture
     assert not np.array_equal(p, single["membership"].to_numpy())
     assert abs(p.mean() - single["membership"].mean()) < 0.05
+
+
+def test_convergence_uses_estimated_residual_color_shift() -> None:
+    from mgcs_pytools.statistical_membership.membership import _residual_color_shift
+
+    params = {"rband1": 0.9, "rband2": 0.6}
+    ebv = np.array([0.01, -0.02, 0.03, np.nan])
+    # median |dE| = 0.02, color per unit E(B-V) = 3.1 * 0.3
+    assert _residual_color_shift(ebv, params) == pytest.approx(0.02 * 3.1 * 0.3)

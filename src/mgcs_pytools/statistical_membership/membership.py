@@ -21,7 +21,7 @@ from mgcs_pytools.utils import plotting as utplot
 
 from .coordinates import frame_center, to_tangent_arcsec
 from .cvt_grid import cvtGrid
-from .dr_correction import compute_differential_reddening
+from .dr_correction import R_V, differential_reddening
 from .region_tools import get_pts_in_regions, get_regions_count
 
 logger = logging.getLogger(__name__)
@@ -56,7 +56,11 @@ class ProgressReport:
     message : str
         Human readable description of the step.
     delta_ebv : NDArray or None
-        Differential reddening correction of the current iteration (``"reddening"``).
+        Differential reddening correction applied in the current iteration
+        (``"reddening"``).
+    delta_ebv_estimated : NDArray or None
+        Differential reddening estimated for every star in the current iteration, before
+        the correction threshold (``"reddening"``).
     membership : NDArray or None
         Membership of all target stars at the end of the iteration (``"iteration"``).
     regions : NDArray or None
@@ -72,6 +76,7 @@ class ProgressReport:
     group: int | None = None
     message: str = ""
     delta_ebv: NDArray | None = None
+    delta_ebv_estimated: NDArray | None = None
     membership: NDArray | None = None
     regions: NDArray | None = None
     converged: bool = False
@@ -535,8 +540,14 @@ def _decontaminate_group_averaged(
     return averaged, regions, points_in_regions
 
 
+def _residual_color_shift(delta_ebv: NDArray, dr_params: dict[str, Any]) -> float:
+    """Typical color shift [mag] of a reddening correction: median |dE(B-V)| (A1 - A2)."""
+    color_per_ebv = R_V * (dr_params["rband1"] - dr_params["rband2"])
+    return float(np.nanmedian(np.abs(delta_ebv))) * color_per_ebv
+
+
 def _photometric_error(df: DataFrame, error_cols: list[str]) -> float:
-    """Median combined photometric error of the two bands."""
+    """Median color error ``sqrt(err1^2 + err2^2)`` of the two bands."""
     return float(np.median((df[error_cols[0]] ** 2 + df[error_cols[1]] ** 2) ** 0.5))
 
 
@@ -588,8 +599,10 @@ def compute_statistical_membership(
     """Compute the statistical membership of stars in a cluster field.
 
     The input dataframes are not modified. The procedure iterates differential reddening
-    correction and CMD decontamination until the median reddening correction falls below
-    the median photometric error (one more iteration is then performed).
+    correction and CMD decontamination until the typical residual reddening correction,
+    expressed as a color shift (median of ``|dE(B-V)| * (A1 - A2) / E(B-V)`` over all the
+    stars, before the correction threshold), falls below the median color error
+    ``sqrt(err1^2 + err2^2)``; one more iteration is then performed.
 
     Parameters
     ----------
@@ -770,7 +783,7 @@ def compute_statistical_membership(
         # reddening differential correction (no correction threshold at the first iteration)
         logger.info("Compute differential reddening..")
         calc_correction_threshold = it > 0
-        b1_corr, b2_corr, EBV, poli = compute_differential_reddening(
+        dr = differential_reddening(
             df_cluster,
             params=dr_params,
             member_threshold=member_threshold,
@@ -778,10 +791,11 @@ def compute_statistical_membership(
             roi=roi,
             plot=plot_dred,
         )
+        EBV = dr.delta_ebv
 
-        roi = poli
-        df_cluster[dr_band1_corr] = b1_corr
-        df_cluster[dr_band2_corr] = b2_corr
+        roi = dr.roi
+        df_cluster[dr_band1_corr] = dr.band1
+        df_cluster[dr_band2_corr] = dr.band2
         df_cluster["delta_ebv"] += EBV
 
         if plot_dred:
@@ -812,6 +826,7 @@ def compute_statistical_membership(
                 n_groups=n_groups,
                 message=f"Iteration {it + 1}: differential reddening corrected",
                 delta_ebv=np.asarray(EBV).copy(),
+                delta_ebv_estimated=np.asarray(dr.delta_ebv_estimated).copy(),
             ),
         )
 
@@ -861,7 +876,12 @@ def compute_statistical_membership(
             )
 
         last_iteration = it == it_stop or it + 1 >= max_iter
-        if not last_iteration and abs(float(np.median(EBV))) < abs(photometric_error) and it > 0:
+        residual = _residual_color_shift(dr.delta_ebv_estimated, dr_params)
+        logger.info(
+            f"Typical residual color correction: {residual:.5f} mag "
+            f"(median color error {photometric_error:.5f} mag)"
+        )
+        if not last_iteration and residual < photometric_error:
             logger.info("Differential reddening converged, stopping iterations.")
             logger.info("Next iteration will be the last one.")
             it_stop = it + 1

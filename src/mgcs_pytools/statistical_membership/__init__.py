@@ -7,9 +7,11 @@ diagram, combined with a differential reddening correction.
 from .config import ColumnMapping, PhotometricConfig, ReddeningParams, ValidationIssue
 from .cvt_grid import CVTGrid, cvtGrid
 from .dr_correction import (
+    DifferentialReddeningResult,
     FiducialLine,
     ROISelector,
     compute_differential_reddening,
+    differential_reddening,
     fit_fiducial_line,
     reddening_angle,
     rotate_cmd,
@@ -35,6 +37,8 @@ __all__ = [
     "spatial_groupby",
     "get_membership",
     "compute_differential_reddening",
+    "differential_reddening",
+    "DifferentialReddeningResult",
     "ROISelector",
     "rotate_cmd",
     "unrotate_cmd",

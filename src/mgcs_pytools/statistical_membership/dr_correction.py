@@ -361,6 +361,36 @@ def fit_fiducial_line(ordinate: NDArray, abscissa: NDArray, ord_step: float) -> 
     )
 
 
+@dataclass(frozen=True)
+class DifferentialReddeningResult:
+    """Detailed output of :func:`differential_reddening`.
+
+    Attributes
+    ----------
+    band1, band2 : NDArray
+        Corrected magnitudes.
+    delta_ebv : NDArray
+        Differential reddening applied to each star [mag] (zero where the correction
+        threshold kept the star unchanged).
+    delta_ebv_estimated : NDArray
+        Differential reddening estimated for each star before the correction threshold.
+    roi : shapely.Polygon
+        Region of interest used to select the reference main-sequence stars.
+    fiducial : FiducialLine
+        Fiducial line of the reference stars in the rotated CMD.
+    n_reference : int
+        Number of reference stars inside the ROI.
+    """
+
+    band1: NDArray
+    band2: NDArray
+    delta_ebv: NDArray
+    delta_ebv_estimated: NDArray
+    roi: Polygon
+    fiducial: FiducialLine
+    n_reference: int
+
+
 def _nearest_reference_stars(points: NDArray, ref_index: NDArray, n_ref: int) -> NDArray:
     """Indices (into the reference set) of the ``n_ref`` nearest reference stars of each star.
 
@@ -403,15 +433,21 @@ def _nearest_reference_stars(points: NDArray, ref_index: NDArray, n_ref: int) ->
     return indices[~drop].reshape(len(points), k_query - 1)
 
 
-def compute_differential_reddening(
+def differential_reddening(
     df: pd.DataFrame,
     params: dict,
     member_threshold: float = 0.9,
     calc_correction_threshold: bool = True,
     roi: Optional[List[Tuple[float, float]] | Polygon] = None,
     plot: bool = False,
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[Polygon]]:
-    """Compute the differential reddening correction for a cluster.
+) -> DifferentialReddeningResult:
+    """Compute the differential reddening correction for a cluster (detailed result).
+
+    Each star is corrected by the median offset from the fiducial line of its nearest
+    reference stars. With ``calc_correction_threshold``, only stars whose estimated
+    correction exceeds twice the standard deviation of all the corrections are updated:
+    after the first iteration most residual corrections are compatible with photometric
+    noise, and this threshold avoids "correcting" the noise.
 
     Parameters
     ----------
@@ -439,14 +475,8 @@ def compute_differential_reddening(
 
     Returns
     -------
-    band1 : NDArray
-        Corrected magnitudes for band 1.
-    band2 : NDArray
-        Corrected magnitudes for band 2.
-    delta_E_B_V : NDArray
-        Evaluated differential reddening for each star [mag].
-    poli : shapely.Polygon or None
-        The selected region of interest (Polygon) used for defining MS reference stars.
+    DifferentialReddeningResult
+        Corrected magnitudes, applied and estimated reddening, ROI and fiducial line.
 
     Raises
     ------
@@ -577,26 +607,14 @@ def compute_differential_reddening(
     band1_eval, band2_eval = unrotate_cmd(abscissa_eval, ordinate, *rotation)
 
     ########## STEP 9: evaluation of the differential reddening ##############
+    # reddening estimated for every star, before the correction threshold
+    delta_ebv_raw = ((band1_ini - band1_eval) - (band2_ini - band2_eval)) / (rband1 - rband2)
     if calc_correction_threshold:
-        A_band1_star = band1_ini - band1_eval
-        A_band2_star = band2_ini - band2_eval
-        delta_e_v_band = A_band1_star - A_band2_star
-        delta_E_B_V = delta_e_v_band / (rband1 - rband2)
-        corr_threshold = 2 * np.std(delta_E_B_V)
+        corr_threshold = 2 * np.std(delta_ebv_raw)
         logger.info(f"correction threshold at: {corr_threshold:.3f}")
-        band1 = np.where(
-            np.logical_and(np.abs(delta_E_B_V) > corr_threshold, delta_E_B_V_init != 0),
-            band1_eval,
-            band1,
-        )
-        band2 = np.where(
-            np.logical_and(np.abs(delta_E_B_V) > corr_threshold, delta_E_B_V_init != 0),
-            band2_eval,
-            band2,
-        )
-        # delta_E_B_V = np.where(np.abs(delta_E_B_V) > corr_threshold, delta_E_B_V, 0.0)
-        # I = V - color_obs
-
+        apply = np.logical_and(np.abs(delta_ebv_raw) > corr_threshold, delta_E_B_V_init != 0)
+        band1 = np.where(apply, band1_eval, band1)
+        band2 = np.where(apply, band2_eval, band2)
     else:
         band1 = band1_eval
         band2 = band2_eval
@@ -607,4 +625,40 @@ def compute_differential_reddening(
     delta_e_v_band = A_band1_star - A_band2_star
     delta_E_B_V = delta_e_v_band / (rband1 - rband2)
 
-    return band1, band2, delta_E_B_V, poli
+    return DifferentialReddeningResult(
+        band1=band1,
+        band2=band2,
+        delta_ebv=delta_E_B_V,
+        delta_ebv_estimated=delta_ebv_raw,
+        roi=poli,
+        fiducial=fiducial,
+        n_reference=len(ms_ord),
+    )
+
+
+def compute_differential_reddening(
+    df: pd.DataFrame,
+    params: dict,
+    member_threshold: float = 0.9,
+    calc_correction_threshold: bool = True,
+    roi: Optional[List[Tuple[float, float]] | Polygon] = None,
+    plot: bool = False,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[Polygon]]:
+    """Compute the differential reddening correction for a cluster.
+
+    Thin wrapper of :func:`differential_reddening` kept for backward compatibility; see it
+    for the description of the parameters.
+
+    Returns
+    -------
+    band1 : NDArray
+        Corrected magnitudes for band 1.
+    band2 : NDArray
+        Corrected magnitudes for band 2.
+    delta_E_B_V : NDArray
+        Evaluated differential reddening for each star [mag].
+    poli : shapely.Polygon or None
+        The selected region of interest (Polygon) used for defining MS reference stars.
+    """
+    res = differential_reddening(df, params, member_threshold, calc_correction_threshold, roi, plot)
+    return res.band1, res.band2, res.delta_ebv, res.roi
