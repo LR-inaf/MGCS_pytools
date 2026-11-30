@@ -11,7 +11,7 @@ Fit a 2D Gaussian Mixture Model to proper motion data convolved with measurement
 
    import numpy as np
    from mgcs_pytools.mcmc import MCMCEnsembleSampler
-   from mgcs_pytools.utils.plotting import plot_vpd_and_mdist_component
+   from mgcs_pytools.plotting import plot_vpd_and_mdist_component
 
    # Synthetic data: [pm_ra, pm_dec, epm_ra, epm_dec]
    N = 500
@@ -49,7 +49,7 @@ Compute an adaptive Centroidal Voronoi Tessellation (CVT) grid over a Color-Magn
 
    import numpy as np
    from mgcs_pytools.statistical_membership import CVTGrid
-   from mgcs_pytools.utils.plotting import show_cmds_with_voronoi
+   from mgcs_pytools.plotting import show_cmds_with_voronoi
 
    # Color (B - V) and Magnitude (V)
    color = np.random.uniform(0.5, 2.5, 800)

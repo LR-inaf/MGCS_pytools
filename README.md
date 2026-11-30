@@ -23,7 +23,7 @@ The library is structured into three core subpackages plus an offline documentat
    - Combines statistical subtraction (`compute_statistical_membership`, `get_membership`, `spatial_groupby`) with iterative **differential reddening ($\Delta E(B-V)$)** estimation (`compute_differential_reddening`, `ROISelector`).
    - Outputs the enriched photometric catalog with posterior membership probabilities, differential-reddening-corrected magnitudes, and $\Delta E(B-V)$ map values.
 
-3. **`mgcs_pytools.utils.plotting` — Astrophysical Diagnostic Plotting**
+3. **`mgcs_pytools.plotting` — Astrophysical Diagnostic Plotting**
    - Publication-ready diagnostic figures: Vector Point Diagrams with marginal component distributions, MCMC walker trace and corner plots, CMD Voronoi tessellations, differential reddening maps, and 4-panel membership overviews.
 
 4. **`mgcs_pytools.docs` — Bundled Offline Documentation**
@@ -101,7 +101,7 @@ Run the iterative CMD decontamination and differential reddening pipeline (see [
 
 ```python
 from mgcs_pytools.statistical_membership import compute_statistical_membership
-from mgcs_pytools.utils import plotting as utplot
+from mgcs_pytools import plotting as mplot
 
 dr_params = {
     "rband1": 1.32,  # A(lambda)/A(V) extinction ratio in band 1
@@ -127,7 +127,7 @@ df_output = compute_statistical_membership(
 )
 
 # Visualize 4-panel membership overview
-fig = utplot.plot_membership_overview(
+fig = mplot.plot_membership_overview(
     btarget=df_output["mag_b_drcorr"],
     vtarget=df_output["mag_v_drcorr"],
     bfield=df_field["mag_b"],

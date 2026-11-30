@@ -10,8 +10,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from mgcs_pytools import plotting as mplot
 from mgcs_pytools.mcmc import MCMCEnsembleSampler, get_component_membership_from_mcmc_chain
-from mgcs_pytools.utils import plotting as utplot
 
 
 def main():
@@ -72,15 +72,15 @@ def main():
     )
 
     # 4. Generate Diagnostic Figures (headless save)
-    fig_traces = utplot.traceplots(sampler.get_chain())
+    fig_traces = mplot.traceplots(sampler.get_chain())
     fig_traces.savefig("mcmc_traces_demo.png", dpi=100)
     plt.close(fig_traces)
 
-    fig_corner = utplot.plot_corner(flat_chain[:, [0, 1, 2, 5, 6, 7, 10]])
+    fig_corner = mplot.plot_corner(flat_chain[:, [0, 1, 2, 5, 6, 7, 10]])
     fig_corner.savefig("mcmc_corner_demo.png", dpi=100)
     plt.close(fig_corner)
 
-    fig_vpd = utplot.plot_vpd_and_mdist_component(
+    fig_vpd = mplot.plot_vpd_and_mdist_component(
         data[:, 0], data[:, 1], flat_chain, ncomp=2, membership=cluster_prob
     )
     fig_vpd.savefig("mcmc_vpd_demo.png", dpi=100)

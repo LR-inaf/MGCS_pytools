@@ -20,7 +20,7 @@ The input data must be structured as an :math:`(N, 4)` array:
 
    import numpy as np
    from mgcs_pytools.mcmc import MCMCEnsembleSampler, get_component_membership_from_mcmc_chain
-   from mgcs_pytools.utils import plotting as utplot
+   from mgcs_pytools import plotting as mplot
 
    # Simulated Cluster (N=200) + Field (N=300)
    pm_ra_cluster = np.random.normal(0.0, 0.3, 200)
@@ -63,7 +63,7 @@ Examine walker trace plots and the posterior parameter correlations:
 .. code-block:: python
 
    chain = sampler.get_chain()
-   fig_traces = utplot.traceplots(chain, burnin=100, title="Walker Traces")
+   fig_traces = mplot.traceplots(chain, burnin=100, title="Walker Traces")
 
 .. image:: ../_static/images/mcmc_traces_demo.png
    :alt: MCMC Walker Traces
@@ -75,7 +75,7 @@ Corner Plot:
 .. code-block:: python
 
    flat_chain = sampler.get_chain(discard=100, flat=True)
-   fig_corner = utplot.plot_corner(flat_chain, title="Parameter Posteriors")
+   fig_corner = mplot.plot_corner(flat_chain, title="Parameter Posteriors")
 
 .. image:: ../_static/images/mcmc_corner_demo.png
    :alt: MCMC Corner Plot
@@ -95,7 +95,7 @@ Compute per-star cluster membership probabilities using the converged chain:
    cluster_membership = memberships[0]
 
    # Plot Vector Point Diagram with marginal distributions
-   fig_vpd = utplot.plot_vpd_and_mdist_component(
+   fig_vpd = mplot.plot_vpd_and_mdist_component(
        mux=pm_ra,
        muy=pm_dec,
        ch=flat_chain,

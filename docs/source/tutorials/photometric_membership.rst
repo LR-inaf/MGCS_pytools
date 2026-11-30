@@ -20,7 +20,7 @@ Running Decontamination
 
    import pandas as pd
    from mgcs_pytools.statistical_membership import compute_statistical_membership
-   from mgcs_pytools.utils import plotting as utplot
+   from mgcs_pytools import plotting as mplot
 
    # Define parameters for differential reddening
    dr_params = {
@@ -51,7 +51,7 @@ The 4-panel membership overview compares the target CMD, parallel field CMD, mem
 
 .. code-block:: python
 
-   fig = utplot.plot_membership_overview(
+   fig = mplot.plot_membership_overview(
        btarget=df_corrected["F606W_drcorr"].values,
        vtarget=df_corrected["F814W_drcorr"].values,
        bfield=df_field["F606W"].values,
@@ -72,7 +72,7 @@ Compare the raw observed CMD with the decontaminated cluster sequences and rejec
 
 .. code-block:: python
 
-   fig = utplot.plot_decontamination_snapshot(
+   fig = mplot.plot_decontamination_snapshot(
        btarget=df_corrected["F606W"].values,
        vtarget=df_corrected["F814W"].values,
        bfield=df_field["F606W"].values,
