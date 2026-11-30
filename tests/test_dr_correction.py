@@ -154,3 +154,20 @@ def test_fit_fiducial_line_single_bin_is_constant():
     abscissa = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
     fiducial = fit_fiducial_line(ordinate, abscissa, ord_step=0.1)
     np.testing.assert_allclose(fiducial(np.array([0.0, 1.0])), 3.0)
+
+
+def test_nearest_reference_stars_excludes_only_the_star_itself():
+    from mgcs_pytools.statistical_membership.dr_correction import _nearest_reference_stars
+
+    # stars on a line; stars 0, 2, 3, 4 are reference stars, star 1 is not
+    points = np.array([[0.0, 0.0], [1.0, 0.0], [2.0, 0.0], [3.0, 0.0], [4.0, 0.0]])
+    ref_index = np.array([0, 2, 3, 4])
+    nb = _nearest_reference_stars(points, ref_index, n_ref=2)
+    assert nb.shape == (5, 2)
+    as_rows = [sorted(ref_index[row].tolist()) for row in nb]
+    # reference star 2 skips itself
+    assert 2 not in as_rows[2]
+    # the non-reference star 1 keeps its true nearest reference stars 0 and 2
+    assert as_rows[1] == [0, 2]
+    # reference star 0 skips itself
+    assert as_rows[0] == [2, 3]

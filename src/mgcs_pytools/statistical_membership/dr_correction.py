@@ -361,6 +361,48 @@ def fit_fiducial_line(ordinate: NDArray, abscissa: NDArray, ord_step: float) -> 
     )
 
 
+def _nearest_reference_stars(points: NDArray, ref_index: NDArray, n_ref: int) -> NDArray:
+    """Indices (into the reference set) of the ``n_ref`` nearest reference stars of each star.
+
+    A star that belongs to the reference set is not counted among its own neighbors;
+    all the other stars use their ``n_ref`` nearest reference stars.
+
+    Parameters
+    ----------
+    points : NDArray
+        (N, 2) spatial coordinates of all the stars.
+    ref_index : NDArray
+        Positions, in ``points``, of the reference stars.
+    n_ref : int
+        Number of neighbors.
+
+    Returns
+    -------
+    NDArray
+        (N, k) indices into ``ref_index``, with ``k = min(n_ref, len(ref_index) - 1)``
+        (at least 1).
+    """
+    n_ref_stars = len(ref_index)
+    k_query = min(n_ref + 1, n_ref_stars)
+    _, indices = cKDTree(points[ref_index]).query(points, k=k_query)
+    indices = np.asarray(indices).reshape(len(points), k_query)
+    if k_query == 1:
+        return indices
+
+    # position of each star inside the reference set (-1 if it is not a reference star)
+    self_pos = np.full(len(points), -1)
+    self_pos[ref_index] = np.arange(n_ref_stars)
+    drop = indices == self_pos[:, None]
+    # stars not found among their own neighbors drop the farthest neighbor instead
+    not_found = ~drop.any(axis=1)
+    drop[not_found, -1] = True
+    # duplicated positions could match twice: keep only the first match per row
+    first = drop.argmax(axis=1)
+    drop[:] = False
+    drop[np.arange(len(points)), first] = True
+    return indices[~drop].reshape(len(points), k_query - 1)
+
+
 def compute_differential_reddening(
     df: pd.DataFrame,
     params: dict,
@@ -424,8 +466,6 @@ def compute_differential_reddening(
     y = df[params["ycol"]].values
     band1 = df[params["band1"]].values  # calibrated magnitude in band 1 [mag]
     band2 = df[params["band2"]].values  # calibrated magnitude in band 2 [mag]
-    x_ref = x[is_ref]
-    y_ref = y[is_ref]
 
     delta_E_B_V_init = df["delta_ebv"].values
 
@@ -455,8 +495,6 @@ def compute_differential_reddening(
     # Define MS stars
     ms_ord = ordinate_ref[filter]
     ms_abs = abscissa_ref[filter]
-    ms_x = x_ref[filter]
-    ms_y = y_ref[filter]
 
     if len(ms_ord) == 0:
         raise ValueError(
@@ -511,24 +549,11 @@ def compute_differential_reddening(
         plt.pause(1.0)
 
     ########## STEP 5: search for nearest neighbours ##############
-    # define the set of reference coordinates (to build the tree) and the set of points (to look for k neighbours)
-    ref_coord = np.column_stack((ms_x, ms_y))
-    points = np.column_stack((x, y))
-
-    # KDTree
-    tree = cKDTree(ref_coord)
-
-    # Cap k to the number of available reference stars
-    k_query = min(n_ref + 1, len(ref_coord))
-    _, indices = tree.query(points, k=k_query)
-    if k_query == 1:
-        indices = indices[:, None]
+    ref_index = np.flatnonzero(is_ref)[filter]  # row of each reference MS star in df
+    neighbor_indices = _nearest_reference_stars(np.column_stack((x, y)), ref_index, n_ref)
 
     ########## STEP 6: obtain median delta abscissa in the reference stars ##############
     delta_abscissa = ms_abs - fiducial_line_ord_all
-
-    # Pre-index delta_abs_all
-    neighbor_indices = indices[:, 1:] if k_query > 1 else indices
     delta_abs_all = delta_abscissa[neighbor_indices]
 
     # Implement efficient NumPy-vectorized sigma-clipping & median
