@@ -24,6 +24,14 @@ When installing from a pre-built wheel (which includes the offline HTML document
 
 Optional Dependencies
 ---------------------
+**Graphical interface**
+The GUI (see the :ref:`GUI user guide <gui-guide>`) needs PySide6:
+
+.. code-block:: bash
+
+   pip install "mgcs-pytools[gui]"
+   mgcs-gui
+
 **Numba JIT Acceleration**
 To enable high-performance accelerated kernels for evaluating MCMC mixture PDFs (up to 40x speedup):
 

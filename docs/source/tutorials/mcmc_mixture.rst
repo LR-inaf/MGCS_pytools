@@ -1,114 +1,136 @@
-Kinematic Proper Motion Mixture Modeling
-========================================
+.. _tutorial-vpd:
 
-This tutorial demonstrates how to model astronomical proper motion distributions with **MGCS_pytools**, fitting a mixture of bivariate Gaussians convolved with measurement errors using Markov Chain Monte Carlo (MCMC).
+Proper-motion membership of NGC 6749
+====================================
 
-Background
-----------
-In globular cluster studies, distinguishing cluster member stars from Galactic field star contamination is fundamental. Because cluster stars share a common Galactic orbit, their proper motions cluster tightly in the Vector Point Diagram (VPD) :math:`(\mu_\alpha \cos\delta, \mu_\delta)`, whereas field stars exhibit a broader distribution.
+This tutorial fits the vector point diagram (VPD) of NGC 6749 with a mixture of two
+bivariate Gaussians, cluster and field, as in paper II of the Missing Globular Cluster
+Survey (`A&A 707, A258, 2026 <https://doi.org/10.1051/0004-6361/202558333>`_). The model is
+described in :ref:`method`.
 
-Each observed star :math:`i` has proper motion :math:`(x_{1,i}, x_{2,i})` and measurement errors :math:`(\sigma_{x_1,i}, \sigma_{x_2,i})`. The observed distribution is modeled as a convolution of the intrinsic Gaussian components with per-star error ellipses.
+Data
+----
 
-Workflow Overview
------------------
-
-1. Data Preparation
-^^^^^^^^^^^^^^^^^^^
-The input data must be structured as an :math:`(N, 4)` array:
+The catalog ``NGC6749_GAIAHUB_REWIND_CORR.csv`` contains the stars of the HST catalog with
+a Gaia counterpart and the proper motions measured with GaiaHub, combining Gaia and HST
+positions and corrected for the systematics (``hst_gaia_pm{ra,dec}_wmean_corr`` and their
+errors, in mas/yr). Stars with a total error below 0.663 mas/yr and a good HST quality flag
+are used:
 
 .. code-block:: python
 
    import numpy as np
-   from mgcs_pytools.mcmc import MCMCEnsembleSampler, get_component_membership_from_mcmc_chain
-   from mgcs_pytools import plotting as mplot
+   from mgcs_pytools.io import read_catalog
 
-   # Simulated Cluster (N=200) + Field (N=300)
-   pm_ra_cluster = np.random.normal(0.0, 0.3, 200)
-   pm_dec_cluster = np.random.normal(0.0, 0.3, 200)
-   pm_ra_field = np.random.normal(2.0, 1.2, 300)
-   pm_dec_field = np.random.normal(1.5, 1.2, 300)
+   gaiahub = read_catalog("NGC6749_GAIAHUB_REWIND_CORR.csv")
+   columns = [
+       "hst_gaia_pmra_wmean_corr", "hst_gaia_pmdec_wmean_corr",
+       "hst_gaia_pmra_wmean_corr_error", "hst_gaia_pmdec_wmean_corr_error",
+   ]
+   error = np.hypot(gaiahub[columns[2]], gaiahub[columns[3]])
+   sample = gaiahub[(error < 0.663) & (gaiahub["oktot"] == 1)]
+   data = sample[columns].to_numpy()  # 2 207 stars: pm_ra, pm_dec, error_ra, error_dec
 
-   pm_ra = np.concatenate([pm_ra_cluster, pm_ra_field])
-   pm_dec = np.concatenate([pm_dec_cluster, pm_dec_field])
-   epm_ra = np.random.uniform(0.08, 0.12, len(pm_ra))
-   epm_dec = np.random.uniform(0.08, 0.12, len(pm_dec))
+Model and priors
+----------------
 
-   data = np.column_stack([pm_ra, pm_dec, epm_ra, epm_dec])
+Each component has a mean (:math:`\mu_{\alpha*}`, :math:`\mu_\delta`), two intrinsic
+dispersions and a correlation coefficient; the last parameter is the cluster fraction. The
+errors of every star are added to the dispersions in the likelihood. The priors are uniform
+within:
 
-2. MCMC Prior Bounds & Initialization
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-For :math:`K=2` components with 5 parameters each :math:`(\mu_1, \mu_2, \sigma_1, \sigma_2, \rho)` plus :math:`K-1=1` mixture weight, the parameter vector has length 11:
+=========  ====================  ====================  =========================
+Component  μ_α*, μ_δ [mas/yr]    σ_α, σ_δ [mas/yr]     ρ
+=========  ====================  ====================  =========================
+Cluster    [−4, −2], [−7, −5]    [0, 2], [0, 2]        [−1, 1]
+Field      [−4, −1], [−7, −3]    [1, 3], [1, 3]        [−1, 1]
+=========  ====================  ====================  =========================
+
+and the cluster fraction is in [0, 1].
 
 .. code-block:: python
 
-   qmin = np.array([-2.0, -2.0, 0.1, 0.1, -0.9,  0.5, 0.5, 0.5, 0.5, -0.9, 0.1])
-   qmax = np.array([ 1.0,  1.0, 1.0, 1.0,  0.9,  3.5, 3.0, 2.5, 2.5,  0.9, 0.8])
+   from mgcs_pytools.mcmc import MCMCEnsembleSampler
+
+   qmin = np.array([-4.0, -7.0, 0.0, 0.0, -1.0, -4.0, -7.0, 1.0, 1.0, -1.0, 0.0])
+   qmax = np.array([-2.0, -5.0, 2.0, 2.0, 1.0, -1.0, -3.0, 3.0, 3.0, 1.0, 1.0])
 
    sampler = MCMCEnsembleSampler(
-       data=data,
-       nwalkers=32,
-       nsteps=500,
-       ncomp=2,
-       par_per_comp=5,
-       qmin=qmin,
-       qmax=qmax,
-       pmodel="bivariate_normal",
+       data=data, nwalkers=50, nsteps=10_000, ncomp=2, par_per_comp=5,
+       qmin=qmin, qmax=qmax, pmodel="bivariate_normal",
    )
-   sampler.run_emcee()
+   sampler.run_emcee()  # about 70 s
+   chain = sampler.get_chain()                                 # (steps, walkers, parameters)
+   flat = sampler.get_chain(flat=True, discard=500, thin=20)   # posterior samples
 
-3. Inspecting Chains & Convergence
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Examine walker trace plots and the posterior parameter correlations:
+With ``save_chains=True`` the chain is also written to an HDF5 file, which
+``MCMCEnsembleSampler(from_previous_run=True, hdf_backend_kwargs=...)`` reads back.
+
+Convergence
+-----------
+
+.. figure:: /_static/images/ngc6749/traces.png
+   :width: 100%
+   :alt: Trace plots of the 11 parameters.
+
+   Walkers of the 11 parameters; the first 500 steps (red) are discarded.
+
+.. figure:: /_static/images/ngc6749/corner_cluster.png
+   :width: 70%
+   :alt: Corner plot of the cluster parameters.
+
+   Posterior of the cluster mean motion, dispersions and fraction.
 
 .. code-block:: python
 
-   chain = sampler.get_chain()
-   fig_traces = mplot.traceplots(chain, burnin=100, title="Walker Traces")
+   from mgcs_pytools import plotting
 
-.. image:: ../_static/images/mcmc_traces_demo.png
-   :alt: MCMC Walker Traces
-   :align: center
-   :width: 85%
+   plotting.traceplots(chain, burnin=500)
+   plotting.plot_corner(flat[:, [0, 1, 2, 3, 10]])
 
-Corner Plot:
+Results
+-------
+
+Medians and 16th–84th percentile uncertainties of the posterior:
+
+==========================  ======================  ======================
+Parameter                   Cluster                 Field
+==========================  ======================  ======================
+μ_α* [mas/yr]               −2.816 ± 0.008          −1.87 ± 0.06
+μ_δ [mas/yr]                −5.991 ± 0.008          −4.41 ± 0.08
+σ_α [mas/yr]                0.192 ± 0.010           1.88 ± 0.05
+σ_δ [mas/yr]                0.177 ± 0.010           2.29 ± 0.05
+ρ                           0.35 ± 0.07             0.39 ± 0.03
+fraction                    0.668 ± 0.010           0.332
+==========================  ======================  ======================
+
+The mean motion of the cluster agrees with the value published in paper II,
+(−2.82, −5.99) ± 0.008 mas/yr.
+
+Membership
+----------
+
+The membership of each star is the posterior probability of the cluster component,
+averaged over the chain:
 
 .. code-block:: python
 
-   flat_chain = sampler.get_chain(discard=100, flat=True)
-   fig_corner = mplot.plot_corner(flat_chain, title="Parameter Posteriors")
+   from mgcs_pytools.mcmc import get_component_membership_from_mcmc_chain
 
-.. image:: ../_static/images/mcmc_corner_demo.png
-   :alt: MCMC Corner Plot
-   :align: center
-   :width: 85%
-
-4. Membership Extraction & Vector Point Diagram
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-Compute per-star cluster membership probabilities using the converged chain:
-
-.. code-block:: python
-
-   # Extract membership for component 1 (cluster)
-   memberships = get_component_membership_from_mcmc_chain(
-       flat_chain, data, ncomp=2, par_per_comp=5
-   )
-   cluster_membership = memberships[0]
-
-   # Plot Vector Point Diagram with marginal distributions
-   fig_vpd = mplot.plot_vpd_and_mdist_component(
-       mux=pm_ra,
-       muy=pm_dec,
-       ch=flat_chain,
-       membership=cluster_membership,
-       ncomp=2,
-       par_per_comp=5,
-       xerror=epm_ra,
-       yerror=epm_dec,
-       vpd_xlabel=r"$\mu_\alpha \cos\delta$ [mas yr$^{-1}$]",
-       vpd_ylabel=r"$\mu_\delta$ [mas yr$^{-1}$]",
+   p_cluster = get_component_membership_from_mcmc_chain(flat, data, ncomp=2, par_per_comp=5)[0]
+   plotting.plot_vpd_and_mdist_component(
+       data[:, 0], data[:, 1], flat, membership=p_cluster, ncomp=2,
+       component_labels=["cluster", "field"],
    )
 
-.. image:: ../_static/images/mcmc_vpd_demo.png
-   :alt: Vector Point Diagram with Mixture Components
-   :align: center
-   :width: 90%
+.. figure:: /_static/images/ngc6749/vpd.png
+   :width: 80%
+   :alt: Vector point diagram colored by membership with the marginal distributions.
+
+   VPD colored by cluster membership, with the marginal distributions of the data and of
+   the two components (5th–95th percentile bands).
+
+1 438 stars have a cluster membership above 0.8 (1 416 in the paper, from a slightly
+different selection of 2 184 stars) and 637 below 0.2. The
+:ref:`photometric tutorial <tutorial-photometric>` uses them to check the photometric
+membership.

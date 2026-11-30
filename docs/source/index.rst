@@ -1,73 +1,90 @@
-MGCS_pytools Documentation
-==========================
+MGCS_pytools
+============
 
-**MGCS_pytools** is a Python library developed for the *Missing Globular Cluster Survey* (`D. Massari et al. 2024 <https://doi.org/10.1051/0004-6361/202554007>`_).
-It provides robust, vectorized, and accelerated statistical tools for:
+.. image:: /_static/images/logo.svg
+   :width: 120px
+   :align: right
+   :alt: MGCS_pytools logo
 
-1. **Kinematic MCMC Mixture Modeling** (:mod:`mgcs_pytools.mcmc`):
-   Fitting multi-component 2D Gaussian Mixture Models (GMM) convolved with per-star observational uncertainties on Proper Motion distributions (Vector Point Diagrams). Accelerated via `Numba` JIT and `emcee`.
+**MGCS_pytools** separates the stars of a globular cluster from the field population
+along the same line of sight. It was developed for the *Missing Globular Cluster Survey*
+(MGCS, `Massari et al. 2025 <https://doi.org/10.1051/0004-6361/202554007>`_), an HST
+program targeting faint, reddened Galactic globular clusters, and it is described and
+applied to NGC 6749 in paper II of the survey
+(`A&A 707, A258, 2026 <https://doi.org/10.1051/0004-6361/202558333>`_).
 
-2. **Statistical Photometric Membership Decontamination** (:mod:`mgcs_pytools.statistical_membership`):
-   Decontaminating cluster Color-Magnitude Diagrams (CMD) from field star contamination using adaptive Centroidal Voronoi Tessellations (CVT), Lloyd relaxation, and iterative differential reddening (:math:`\Delta E(B-V)`) map corrections.
+It provides two complementary memberships:
 
-3. **Graphical interface** (:ref:`gui-guide`):
-   The photometric membership workflow step by step, from the catalogs to the exported
-   results, without writing code.
+**Photometric membership** (:mod:`mgcs_pytools.statistical_membership`)
+   Statistical subtraction of a parallel field from the color-magnitude diagram on
+   adaptive Voronoi cells, iterated with a differential reddening correction. Available
+   from Python and from a :ref:`graphical interface <gui-guide>`.
 
-4. **Astrophysical Diagnostic Plotting** (:mod:`mgcs_pytools.plotting`):
-   Production-ready publication figures: Vector Point Diagrams with marginal model distributions, MCMC trace and corner plots, CMD Voronoi tessellations, differential reddening maps, and spatial membership diagnostics.
+**Proper-motion membership** (:mod:`mgcs_pytools.mcmc`)
+   Two-component Gaussian mixture of the vector point diagram, including the error of
+   every star, sampled with MCMC.
 
-Offline Documentation Access
-----------------------------
-This documentation is bundled inside the Python distribution package (`.whl`).
-You can open and view it offline at any time:
+.. list-table::
+   :widths: 50 50
 
-.. code-block:: bash
+   * - .. figure:: /_static/images/ngc6749/decontamination.png
+          :alt: CMD decontamination of NGC 6749.
 
-   # From the command line
-   mgcs-docs
+          CMD decontamination of NGC 6749.
+     - .. figure:: /_static/images/ngc6749/vpd.png
+          :alt: Proper-motion mixture fit of NGC 6749.
 
-   # Or via Python module
-   python -m mgcs_pytools.docs
+          Proper-motion membership of NGC 6749.
 
-Or programmatically in Python:
+Where to start
+--------------
 
-.. code-block:: python
+* :doc:`installation`, then the :doc:`quickstart` for a first analysis in a few lines.
+* The :ref:`GUI user guide <gui-guide>` to work without writing code.
+* The :ref:`tutorials <tutorials>`, which repeat the NGC 6749 analysis of paper II.
+* The :ref:`method <method>` page for the algorithms and their validation.
 
-   import mgcs_pytools
+Supporting tools: catalog reading and writing in CSV, TSV, ASCII, FITS and HDF5
+(:mod:`mgcs_pytools.io`) and the diagnostic plots (:mod:`mgcs_pytools.plotting`). This
+documentation is installed with the package and opens offline with ``mgcs-docs`` (or
+**Help** in the GUI).
 
-   mgcs_pytools.open_docs()
+Citation
+--------
 
-User Guide & Tutorials
-----------------------
+If you use MGCS_pytools in a publication, please cite paper II of the survey
+(`A&A 707, A258, 2026 <https://doi.org/10.1051/0004-6361/202558333>`_) and the survey
+paper (`Massari et al. 2025, A&A <https://doi.org/10.1051/0004-6361/202554007>`_).
 
 .. toctree::
    :maxdepth: 2
-   :caption: Getting Started
+   :caption: Getting started
+   :hidden:
 
    installation
    quickstart
 
 .. toctree::
    :maxdepth: 2
-   :caption: Graphical Interface
+   :caption: Graphical interface
+   :hidden:
 
    gui/index
 
 .. toctree::
    :maxdepth: 2
-   :caption: Tutorials & Workflows
+   :caption: Tutorials and method
+   :hidden:
 
    tutorials/index
+   method
 
 .. toctree::
    :maxdepth: 2
-   :caption: API Reference
+   :caption: API reference
+   :hidden:
 
    api/index
-
-Indices and Tables
-==================
 
 * :ref:`genindex`
 * :ref:`modindex`
