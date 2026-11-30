@@ -8,12 +8,14 @@ reddening of each star.
 
 import logging
 import warnings
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import shapely
+from numpy.typing import NDArray
 from scipy.interpolate import CubicSpline
 from scipy.spatial import cKDTree
 from scipy.stats import binned_statistic
@@ -190,6 +192,175 @@ class ROISelector:
         self.cid_KEYBOARD = self.ax.figure.canvas.mpl_connect("key_press_event", self)
 
 
+R_V = 3.1
+"""Total-to-selective extinction ratio used to convert A(lambda)/A(V) into A(lambda)/E(B-V)."""
+
+
+def reddening_angle(rband1: float, rband2: float) -> float:
+    """Angle of the reddening vector in the (colour, magnitude) plane.
+
+    Parameters
+    ----------
+    rband1 : float
+        A(lambda)/A(V) extinction ratio of band 1 (the magnitude axis of the CMD).
+    rband2 : float
+        A(lambda)/A(V) extinction ratio of band 2.
+
+    Returns
+    -------
+    float
+        Angle [rad] between the colour axis and the reddening vector
+        (``arctan2(A1, A1 - A2)``).
+    """
+    a_band1 = R_V * rband1
+    a_band2 = R_V * rband2
+    return float(np.arctan2(a_band1, a_band1 - a_band2))
+
+
+def rotate_cmd(
+    band1: NDArray,
+    band2: NDArray,
+    rband1: float,
+    rband2: float,
+    to_mag: float,
+    to_color: float,
+) -> Tuple[NDArray, NDArray]:
+    """Move the CMD to the turn-off and rotate it along the reddening vector.
+
+    In the returned (abscissa, ordinate) frame the origin is the main-sequence turn-off
+    and the reddening vector is parallel to the abscissa, so differential reddening
+    shifts stars only along the abscissa.
+
+    Parameters
+    ----------
+    band1, band2 : NDArray
+        Magnitudes in band 1 and band 2 (the CMD is ``band1`` vs ``band1 - band2``).
+    rband1, rband2 : float
+        A(lambda)/A(V) extinction ratios of band 1 and band 2.
+    to_mag, to_color : float
+        Turn-off magnitude (band 1) and colour.
+
+    Returns
+    -------
+    abscissa, ordinate : NDArray
+        Coordinates of the stars in the rotated frame.
+    """
+    theta = reddening_angle(rband1, rband2)
+    band1_t = band1 - to_mag
+    color_t = (band1 - band2) - to_color
+    abscissa = color_t * np.cos(theta) + band1_t * np.sin(theta)
+    ordinate = -color_t * np.sin(theta) + band1_t * np.cos(theta)
+    return abscissa, ordinate
+
+
+def unrotate_cmd(
+    abscissa: NDArray,
+    ordinate: NDArray,
+    rband1: float,
+    rband2: float,
+    to_mag: float,
+    to_color: float,
+) -> Tuple[NDArray, NDArray]:
+    """Inverse of :func:`rotate_cmd`: go back from (abscissa, ordinate) to magnitudes.
+
+    Parameters
+    ----------
+    abscissa, ordinate : NDArray
+        Coordinates in the rotated frame.
+    rband1, rband2 : float
+        A(lambda)/A(V) extinction ratios of band 1 and band 2.
+    to_mag, to_color : float
+        Turn-off magnitude (band 1) and colour.
+
+    Returns
+    -------
+    band1, band2 : NDArray
+        Magnitudes in band 1 and band 2.
+    """
+    theta = reddening_angle(rband1, rband2)
+    color_t = abscissa * np.cos(theta) - ordinate * np.sin(theta)
+    band1_t = abscissa * np.sin(theta) + ordinate * np.cos(theta)
+    color = color_t + to_color
+    band1 = band1_t + to_mag
+    return band1, band1 - color
+
+
+@dataclass(frozen=True)
+class FiducialLine:
+    """Fiducial ridge line of the reference main sequence in the rotated CMD.
+
+    Attributes
+    ----------
+    median_ordinate : NDArray
+        Median ordinate of the reference stars in each non-empty bin (spline knots).
+    median_abscissa : NDArray
+        Median abscissa of the reference stars in each non-empty bin.
+    n_bins : int
+        Number of ordinate bins used (including empty ones).
+    spline : scipy.interpolate.CubicSpline
+        Cubic spline giving the fiducial abscissa as a function of the ordinate.
+    """
+
+    median_ordinate: NDArray
+    median_abscissa: NDArray
+    n_bins: int
+    spline: CubicSpline
+
+    def __call__(self, ordinate: NDArray) -> NDArray:
+        """Evaluate the fiducial abscissa at the given ordinates."""
+        return self.spline(ordinate)
+
+
+def fit_fiducial_line(ordinate: NDArray, abscissa: NDArray, ord_step: float) -> FiducialLine:
+    """Fit the fiducial line of the reference stars with running medians and a cubic spline.
+
+    Parameters
+    ----------
+    ordinate, abscissa : NDArray
+        Rotated-frame coordinates of the reference main-sequence stars (non empty).
+    ord_step : float
+        Bin size along the ordinate.
+
+    Returns
+    -------
+    FiducialLine
+        The fitted fiducial line. With fewer than two populated bins, the line is
+        constant at the median abscissa.
+    """
+    ord_max = float(ordinate.max())
+    ord_min = float(ordinate.min())
+    if ord_max <= ord_min:
+        bins = np.array([ord_min - 0.5 * ord_step, ord_min + 0.5 * ord_step])
+    else:
+        n_step = max(1, int(round((ord_max - ord_min) / ord_step)))
+        bins = np.linspace(ord_min, max(ord_max, ord_min + ord_step * n_step), n_step + 1)
+
+    median_abs, _, _ = binned_statistic(ordinate, abscissa, statistic="median", bins=bins)
+    median_ord, _, _ = binned_statistic(ordinate, ordinate, statistic="median", bins=bins)
+
+    # Filter out empty bins (where binned_statistic returns NaN)
+    valid_bins = ~np.isnan(median_abs) & ~np.isnan(median_ord)
+    median_abs = median_abs[valid_bins]
+    median_ord = median_ord[valid_bins]
+
+    # Ensure strictly increasing points for CubicSpline
+    if len(median_ord) >= 2:
+        median_ord, unique_indices = np.unique(median_ord, return_index=True)
+        median_abs = median_abs[unique_indices]
+
+    if len(median_ord) < 2:
+        median_ord = np.array([ord_min - 0.1, ord_max + 0.1])
+        default_val = float(np.median(abscissa)) if len(abscissa) > 0 else 0.0
+        median_abs = np.array([default_val, default_val])
+
+    return FiducialLine(
+        median_ordinate=median_ord,
+        median_abscissa=median_abs,
+        n_bins=len(bins) - 1,
+        spline=CubicSpline(median_ord, median_abs),
+    )
+
+
 def compute_differential_reddening(
     df: pd.DataFrame,
     params: dict,
@@ -240,59 +411,32 @@ def compute_differential_reddening(
     ValueError
         If the region of interest contains no reference stars.
     """
-    # setup E(B-V)
-    # exctintion laws
-    rband1 = 3.1 * params["rband1"]
-    rband2 = 3.1 * params["rband2"]
-    A_band1 = rband1
-    A_band2 = rband2
-    delta_A = A_band1 - A_band2
-    theta = np.arctan2(A_band1, delta_A)
+    # A(lambda)/E(B-V) of the two bands
+    rband1 = R_V * params["rband1"]
+    rband2 = R_V * params["rband2"]
 
-    # cluster related params
-    turn_off_mag = params["TO_mag"]
-    turn_off_color = params["TO_color"]
-
-    # closte neibourghs reference stars number used for correction
+    # number of nearest reference stars used for the correction
     n_ref = params.get("n_reference_stars", params.get("nref", 50))
+    rotation = (params["rband1"], params["rband2"], params["TO_mag"], params["TO_color"])
 
-    # dataframe columns name
-    # columns = params["columns"]  # columns name
-
-    x = df[params["xcol"]].values  # x
-    x_ref = df.loc[df["membership"] > member_threshold, params["xcol"]].values  # x
-    y = df[params["ycol"]].values  # y
-    y_ref = df.loc[df["membership"] > member_threshold, params["ycol"]].values  # y
+    is_ref = (df["membership"] > member_threshold).to_numpy()
+    x = df[params["xcol"]].values
+    y = df[params["ycol"]].values
     band1 = df[params["band1"]].values  # calibrated magnitude in band 1 [mag]
-    band1_ref = df.loc[df["membership"] > member_threshold, params["band1"]].values
     band2 = df[params["band2"]].values  # calibrated magnitude in band 2 [mag]
-    band2_ref = df.loc[df["membership"] > member_threshold, params["band2"]].values
-    nstar = df.shape[0]
+    x_ref = x[is_ref]
+    y_ref = y[is_ref]
 
     delta_E_B_V_init = df["delta_ebv"].values
 
     band1_ini = band1.copy()
     band2_ini = band2.copy()
 
-    color_obs = band1 - band2
-    color_obs_ref = band1_ref - band2_ref
-    median_delta_abs = np.zeros(nstar)
-
-    # start process
-    # translation (now the orband2gin of the reference frame is the MS TO)
-    band1_t = band1 - params["TO_mag"]
-    color_obs_t = color_obs - params["TO_color"]
-
-    band1_t_ref = band1_ref - params["TO_mag"]
-    color_obs_t_ref = color_obs_ref - params["TO_color"]
-
-    # rotation of the CMD (tilt the CMD along the direction of the reddening vector)
-    # in this new reference frame the reddening vector is parallel to the x axis
-    # A(lambda)/A(V) extinction coefficients for the two bands
-    abscissa = color_obs_t * np.cos(theta) + band1_t * np.sin(theta)  # new X
-    ordinate = -color_obs_t * np.sin(theta) + band1_t * np.cos(theta)  # new Y
-    abscissa_ref = color_obs_t_ref * np.cos(theta) + band1_t_ref * np.sin(theta)  # new X
-    ordinate_ref = -color_obs_t_ref * np.sin(theta) + band1_t_ref * np.cos(theta)  # new Y
+    # translate the CMD to the turn-off and rotate it so that the reddening vector is
+    # parallel to the abscissa
+    abscissa, ordinate = rotate_cmd(band1, band2, *rotation)
+    abscissa_ref = abscissa[is_ref]
+    ordinate_ref = ordinate[is_ref]
 
     if roi is None:
         # spawn cmd widget to choose box
@@ -320,39 +464,9 @@ def compute_differential_reddening(
             "Ensure the ROI polygon overlaps with the rotated star coordinates."
         )
 
-    # here setup the iteration
     ord_step = float(params["ord_step"]) if "ord_step" in params else 0.1
-    ord_max = float(ms_ord.max())
-    ord_min = float(ms_ord.min())
-    if ord_max <= ord_min:
-        bins = np.array([ord_min - 0.5 * ord_step, ord_min + 0.5 * ord_step])
-    else:
-        n_step = max(1, int(round((ord_max - ord_min) / ord_step)))
-        bins = np.linspace(ord_min, max(ord_max, ord_min + ord_step * n_step), n_step + 1)
-
-    # Define fiducial line
-    # calculate running median in the box and fit on the medians using binned_statistic
-    median_abs, _, _ = binned_statistic(ms_ord, ms_abs, statistic="median", bins=bins)
-    median_ord, _, _ = binned_statistic(ms_ord, ms_ord, statistic="median", bins=bins)
-
-    # Filter out empty bins (where binned_statistic returns NaN)
-    valid_bins = ~np.isnan(median_abs) & ~np.isnan(median_ord)
-    median_abs = median_abs[valid_bins]
-    median_ord = median_ord[valid_bins]
-
-    # Ensure strictly increasing points for CubicSpline
-    if len(median_ord) >= 2:
-        median_ord, unique_indices = np.unique(median_ord, return_index=True)
-        median_abs = median_abs[unique_indices]
-
-    if len(median_ord) < 2:
-        median_ord = np.array([ord_min - 0.1, ord_max + 0.1])
-        default_val = float(np.median(ms_abs)) if len(ms_abs) > 0 else 0.0
-        median_abs = np.array([default_val, default_val])
-
-    # Fit fiducial ridge line
-    interp_ord = CubicSpline(median_ord, median_abs)
-    fiducial_line_ord_all = interp_ord(ms_ord)
+    fiducial = fit_fiducial_line(ms_ord, ms_abs, ord_step)
+    fiducial_line_ord_all = fiducial(ms_ord)
     # interp_abs = CubicSpline(median_abs, median_ord)
     # fiducial_line_abs_all = interp_abs(ms_abs)
 
@@ -411,10 +525,7 @@ def compute_differential_reddening(
         indices = indices[:, None]
 
     ########## STEP 6: obtain median delta abscissa in the reference stars ##############
-    ref_fiducial_line_ord_all = fiducial_line_ord_all[(ms_ord <= ord_max) & (ms_ord >= ord_min)]
-
-    # compute delta abscissa
-    delta_abscissa = ms_abs - ref_fiducial_line_ord_all
+    delta_abscissa = ms_abs - fiducial_line_ord_all
 
     # Pre-index delta_abs_all
     neighbor_indices = indices[:, 1:] if k_query > 1 else indices
@@ -438,12 +549,7 @@ def compute_differential_reddening(
     # abscissa = abscissa - median_delta_abs
     abscissa_eval = abscissa - median_delta_abs
 
-    color_obs_t = abscissa_eval * np.cos(theta) - ordinate * np.sin(theta)
-    band1_t = abscissa_eval * np.sin(theta) + ordinate * np.cos(theta)
-
-    color_obs = color_obs_t + turn_off_color
-    band1_eval = band1_t + turn_off_mag
-    band2_eval = band1_eval - color_obs
+    band1_eval, band2_eval = unrotate_cmd(abscissa_eval, ordinate, *rotation)
 
     ########## STEP 9: evaluation of the differential reddening ##############
     if calc_correction_threshold:
