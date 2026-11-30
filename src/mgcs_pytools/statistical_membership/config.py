@@ -336,6 +336,15 @@ class PhotometricConfig:
         "(only for the 'dilation' grid).",
         anchor="param-grid",
     )
+    grid_realizations: int = param(
+        1,
+        label="Grid realizations",
+        help="Number of Voronoi grids per region, each built after perturbing the target "
+        "magnitudes with their errors; the membership is averaged over them. Values "
+        "above 1 make the result more stable at a proportional run-time cost.",
+        minimum=1,
+        anchor="param-grid",
+    )
     max_iter: int = param(
         20,
         label="Maximum iterations",
@@ -413,6 +422,7 @@ class PhotometricConfig:
             "rng": self.seed,
             "coordinate_frame": self.coordinate_frame,
             "coordinate_scale": self.coordinate_scale,
+            "grid_realizations": self.grid_realizations,
         }
 
     def to_dict(self) -> dict[str, Any]:

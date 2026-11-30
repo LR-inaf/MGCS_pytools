@@ -215,3 +215,18 @@ def test_should_stop_cancels_the_pipeline() -> None:
     with pytest.raises(PipelineCancelled):
         run_scenario(SCENARIOS[0], should_stop=stop_after_two_checks)
     assert calls["n"] == 3
+
+
+def test_grid_realizations_average_is_reproducible_and_valid() -> None:
+    from golden_scenarios import SCENARIOS, run_scenario
+
+    scenario = SCENARIOS[0]
+    a = run_scenario(scenario, grid_realizations=3)
+    b = run_scenario(scenario, grid_realizations=3)
+    single = run_scenario(scenario)
+    p = a["membership"].to_numpy()
+    np.testing.assert_array_equal(p, b["membership"].to_numpy())
+    assert np.all((p >= 0.0) & (p <= 1.0))
+    # averaging over jittered grids changes the per-star values but not the global picture
+    assert not np.array_equal(p, single["membership"].to_numpy())
+    assert abs(p.mean() - single["membership"].mean()) < 0.05

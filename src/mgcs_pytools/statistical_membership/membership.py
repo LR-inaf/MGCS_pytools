@@ -470,6 +470,71 @@ def _decontaminate_group(
     return membership, regions, points_in_regions
 
 
+def _decontaminate_group_averaged(
+    band1: NDArray,
+    band2: NDArray,
+    errors: tuple[NDArray, NDArray],
+    field_pts: NDArray,
+    fov_ratio: float,
+    grid_args: tuple[int, str, bool, int, str],
+    n_realizations: int,
+    rng: np.random.Generator,
+) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
+    """Decontaminate a group, averaging the membership over jittered Voronoi grids.
+
+    With ``n_realizations == 1`` the grid is built on the observed CMD positions (original
+    algorithm). Otherwise each realization perturbs the band 1 and band 2 magnitudes of
+    the target stars with their photometric errors before building the grid, and the
+    membership of each star is the mean over the realizations. This makes the result
+    independent of the particular noise realization that shaped the grid.
+
+    Parameters
+    ----------
+    band1, band2 : NDArray
+        Target magnitudes of the group.
+    errors : tuple of NDArray
+        Photometric errors of band 1 and band 2.
+    field_pts : NDArray
+        (colour, magnitude) of the parallel field stars.
+    fov_ratio : float
+        Area of the group region divided by the area of the parallel field.
+    grid_args : tuple
+        ``(min_star_per_cell, which_voronoi, do_dilation, membership_iter,
+        membership_method)``.
+    n_realizations : int
+        Number of grid realizations.
+    rng : numpy.random.Generator
+        Random generator.
+
+    Returns
+    -------
+    membership : NDArray
+        (K, 2) array of positional star indices (within the group) and memberships.
+    regions, points_in_regions
+        Grid and cell content of the last realization.
+    """
+    if n_realizations <= 1:
+        return _decontaminate_group(
+            np.column_stack((band1 - band2, band1)), field_pts, fov_ratio, *grid_args, rng
+        )
+
+    total = np.zeros(len(band1))
+    counts = np.zeros(len(band1))
+    for _ in range(n_realizations):
+        b1 = band1 + rng.normal(0.0, errors[0])
+        b2 = band2 + rng.normal(0.0, errors[1])
+        membership, regions, points_in_regions = _decontaminate_group(
+            np.column_stack((b1 - b2, b1)), field_pts, fov_ratio, *grid_args, rng
+        )
+        if len(membership) > 0:
+            idx = membership[:, 0].astype(int)
+            total[idx] += membership[:, 1]
+            counts[idx] += 1
+    seen = counts > 0
+    averaged = np.column_stack((np.flatnonzero(seen), total[seen] / counts[seen]))
+    return averaged, regions, points_in_regions
+
+
 def _photometric_error(df: DataFrame, error_cols: list[str]) -> float:
     """Median combined photometric error of the two bands."""
     return float(np.median((df[error_cols[0]] ** 2 + df[error_cols[1]] ** 2) ** 0.5))
@@ -516,6 +581,7 @@ def compute_statistical_membership(
     rng: np.random.Generator | int | None = None,
     coordinate_frame: str = "sky",
     coordinate_scale: float = 1.0,
+    grid_realizations: int = 1,
     progress_callback: ProgressCallback | None = None,
     should_stop: StopCallback | None = None,
 ) -> DataFrame:
@@ -608,6 +674,12 @@ def compute_statistical_membership(
     coordinate_scale : float, optional
         Arcseconds per coordinate unit for the ``"tangent"`` and ``"detector"``
         frames (e.g. the pixel scale in arcsec/pixel). Default is 1.
+    grid_realizations : int, optional
+        Number of Voronoi grid realizations per spatial group. With values above 1, the
+        target magnitudes are perturbed with their photometric errors before building
+        each grid and the membership is averaged over the realizations, which reduces
+        the sensitivity of the result to the exact grid. The run time grows linearly.
+        Default is 1 (single grid on the observed positions).
     progress_callback : callable or None, optional
         Called with a :class:`ProgressReport` after the reddening correction of every
         iteration, after every spatial group and at the end of every iteration.
@@ -688,6 +760,7 @@ def compute_statistical_membership(
         )
 
     n_groups = len(groups)
+    grid_args = (min_star_per_cell, which_voronoi, do_dilation, membership_iter, membership_method)
     it = 0
     it_stop = None
     while True:
@@ -749,18 +822,12 @@ def compute_statistical_membership(
 
             b1 = df_cluster.loc[group.index, dr_band1_corr].to_numpy()
             b2 = df_cluster.loc[group.index, dr_band2_corr].to_numpy()
-            cluster_pts = np.column_stack((b1 - b2, b1))
-
-            membership, regions, points_in_regions = _decontaminate_group(
-                cluster_pts,
-                field_pts,
-                fovr,
-                min_star_per_cell,
-                which_voronoi,
-                do_dilation,
-                membership_iter,
-                membership_method,
-                rng,
+            errors = (
+                df_cluster.loc[group.index, target_mag_col_error[0]].to_numpy(),
+                df_cluster.loc[group.index, target_mag_col_error[1]].to_numpy(),
+            )
+            membership, regions, points_in_regions = _decontaminate_group_averaged(
+                b1, b2, errors, field_pts, fovr, grid_args, grid_realizations, rng
             )
 
             if plot_voronoi:

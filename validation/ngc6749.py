@@ -92,6 +92,13 @@ class _ProgressRecorder:
             self.iterations = report.iteration
 
 
+def _auc(positive: np.ndarray, negative: np.ndarray) -> float:
+    """Probability that a random positive scores higher than a random negative (ties 1/2)."""
+    greater = (positive[:, None] > negative[None, :]).mean()
+    ties = (positive[:, None] == negative[None, :]).mean()
+    return float(greater + 0.5 * ties)
+
+
 def compare(result: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float | list[float]]:
     """Compute summary statistics of the new run and of its agreement with the paper."""
     p_new = result["membership"].to_numpy()
@@ -100,6 +107,7 @@ def compare(result: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float | 
     e_new = result["delta_ebv"].to_numpy()
     e_ref = reference["delta_ebv"].to_numpy()
     kin_members = kin > 0.8
+    kin_non_members = (kin >= 0) & (kin < 0.2)
     q_new = np.percentile(p_new, [16, 50, 84])
     q_ref = np.percentile(p_ref, [16, 50, 84])
     return {
@@ -113,6 +121,9 @@ def compare(result: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float | 
         "same_class_at_0.8": float(((p_new > 0.8) == (p_ref > 0.8)).mean()),
         "kin_members_with_phot_above_0.8_new": float((p_new[kin_members] > 0.8).mean()),
         "kin_members_with_phot_above_0.8_ref": float((p_ref[kin_members] > 0.8).mean()),
+        # threshold-free quality: P(p_phot of a PM member > p_phot of a PM non-member)
+        "kin_auc_new": _auc(p_new[kin_members], p_new[kin_non_members]),
+        "kin_auc_ref": _auc(p_ref[kin_members], p_ref[kin_non_members]),
         "delta_ebv_corr": float(np.corrcoef(e_new, e_ref)[0, 1]),
         "delta_ebv_rms_diff": float(np.sqrt(np.mean((e_new - e_ref) ** 2))),
         "delta_ebv_std_new": float(e_new.std()),
@@ -126,6 +137,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=0, help="NumPy seed (Monte Carlo)")
     parser.add_argument("--method", default="montecarlo", choices=["montecarlo", "analytical"])
     parser.add_argument("--iter", type=int, default=100, help="Monte Carlo realizations")
+    parser.add_argument("--grids", type=int, default=1, help="grid realizations per region")
     parser.add_argument("--max-iter", type=int, default=20, help="maximum pipeline iterations")
     # 1000 in the published run, whose field density used the circle circumscribing the
     # parallel field (area overestimated by pi/2): 1570 gives the same regions (7 groups)
@@ -162,6 +174,7 @@ def main() -> None:
         max_iter=args.max_iter,
         rng=args.seed,
         progress_callback=recorder,
+        grid_realizations=args.grids,
         **{
             **PIPELINE_KWARGS,
             "parallel_fov": (args.parallel_side / 3600.0) ** 2,
@@ -176,6 +189,7 @@ def main() -> None:
         "membership_iter": args.iter,
         "parallel_side_arcsec": args.parallel_side,
         "minstars": args.minstars,
+        "grid_realizations": args.grids,
         "pipeline_iterations": recorder.iterations,
         "spatial_groups": recorder.n_groups,
         "runtime_s": round(elapsed, 1),
@@ -185,7 +199,7 @@ def main() -> None:
     print(json.dumps(summary, indent=2))
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}"
+    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}_grids{args.grids}"
     result.to_csv(OUTPUT_DIR / f"ngc6749_phot_{tag}.csv", index=False)
     (OUTPUT_DIR / f"ngc6749_summary_{tag}.json").write_text(json.dumps(summary, indent=2))
 
