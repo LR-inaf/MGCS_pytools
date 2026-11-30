@@ -149,7 +149,13 @@ Stato: completata sul branch `feat/gui-photometry`. Verificata su NGC 6749 dall'
 - Step 2–5 del flusso utente sopra, worker in `QThread`, esportazioni, generazione dello script Python equivalente.
 - **Preset dei filtri** (modulo `statistical_membership/extinction.py`, dati + fonte per ogni valore): due menu a tendina (strumento/filtro per banda 1 e 2) che compilano `rband1`/`rband2`; i valori restano modificabili a mano. Vedi la tabella in sezione 5bis.
 
-### Fase 7 — Documentazione e test GUI
+### Fase 7 — Documentazione e test GUI ✅
+Stato: completata sul branch `feat/gui-docs`.
+- Guida utente Sphinx in `docs/source/gui/`: una pagina per step con screenshot su NGC 6749 (tema chiaro, più uno scuro), sessioni, temi, aspect, aiuto.
+- Riferimento dei parametri generato da `parameter_reference_rst()` (stessi testi dei tooltip) tramite la direttiva `.. mgcs-parameter-reference::` (`docs/source/_ext/mgcs_params.py`); sezioni e ancore in `PARAMETER_SECTIONS`.
+- I pulsanti "?" aprono la pagina giusta (`gui/parameter_reference.html#param-...`); nuovo menu Help → "GUI user guide" e "Help on this step" (F1).
+- Test di coerenza (`tests/test_doc_consistency.py`): ogni ancora ha una sezione, l'RST generato è valido, le ancore della GUI esistono nella guida, le immagini esistono.
+
 - Sphinx: nuova sezione **"GUI user guide"** (installazione, una pagina per step con screenshot, ancore stabili usate dai pulsanti "?").
 - Pagina **"Parameter reference"** generata automaticamente dai metadati di `PhotometricConfig` (stessi testi dei tooltip).
 - Apertura della documentazione dalla GUI con `QDesktopServices.openUrl` sul file locale + ancora (niente QtWebEngine: troppo pesante).
@@ -157,7 +163,7 @@ Stato: completata sul branch `feat/gui-photometry`. Verificata su NGC 6749 dall'
 - README aggiornato.
 
 ### Fase 8 — (successiva) Pannello MCMC
-Tabella dei prior per componente (μ₁, μ₂, σ₁, σ₂, ρ, pesi) → `qmin`/`qmax`, esecuzione passo-passo con stop, caricamento da HDF5, slider di burn-in, trace/corner/VPD, membership per componente.
+Mixture con un numero arbitrario di componenti (il core lo supporta già: likelihood, prior e membership per componente); la GUI deve permettere di aggiungere e togliere componenti e mostrare la probabilità di ogni stella per ciascuna. Tabella dei prior per componente (μ₁, μ₂, σ₁, σ₂, ρ, pesi) → `qmin`/`qmax`, esecuzione passo-passo con stop, caricamento da HDF5, slider di burn-in, trace/corner/VPD, membership per componente.
 
 ## 5. Caso di validazione: NGC 6749 (paper II, A&A 707, A258, 2026)
 

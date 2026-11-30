@@ -42,6 +42,7 @@ STEP_TIPS = (
     "Run the iterative reddening correction and decontamination.",
     "Inspect, filter and export the results.",
 )
+STEP_ANCHORS = ("gui-data", "gui-parameters", "gui-roi", "gui-run", "gui-results")
 SESSION_FILTER = f"MGCS sessions (*{SESSION_SUFFIX});;All files (*)"
 MAX_RECENT = 8
 DATA, PARAMETERS, ROI, RUN, RESULTS = range(5)
@@ -143,6 +144,11 @@ class MainWindow(QMainWindow):
         if self.steps.currentRow() != row:
             self.steps.setCurrentRow(row)
 
+    def open_step_help(self) -> bool:
+        """Open the user guide page of the current step."""
+        row = max(0, self.steps.currentRow())
+        return gui_help.open_documentation(self, STEP_ANCHORS[row])
+
     def _build_log_dock(self) -> None:
         self.log_panel = LogPanel()
         dock = QDockWidget("Log", self)
@@ -182,6 +188,16 @@ class MainWindow(QMainWindow):
             help_menu,
             "&Documentation",
             lambda: gui_help.open_documentation(self),
+        )
+        self._add_action(
+            help_menu,
+            "&GUI user guide",
+            lambda: gui_help.open_documentation(self, "gui-guide"),
+        )
+        self._add_action(
+            help_menu,
+            "&Help on this step",
+            self.open_step_help,
             QKeySequence.StandardKey.HelpContents,
         )
         self._add_action(help_menu, "How to &cite", lambda: gui_help.show_citation(self))

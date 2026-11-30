@@ -1999,6 +1999,8 @@ dependencies = [
 
 [package.optional-dependencies]
 dev = [
+    { name = "docutils", version = "0.21.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "docutils", version = "0.22.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "mypy" },
     { name = "pyside6-essentials" },
     { name = "pytest" },
@@ -2025,6 +2027,8 @@ numba = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "docutils", version = "0.21.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "docutils", version = "0.22.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "pyside6-essentials" },
     { name = "pytest" },
     { name = "pytest-qt" },
@@ -2034,6 +2038,7 @@ dev = [
 requires-dist = [
     { name = "astropy", specifier = ">=5.3.0" },
     { name = "corner", specifier = ">=2.2.2" },
+    { name = "docutils", marker = "extra == 'dev'", specifier = ">=0.20" },
     { name = "emcee", specifier = ">=3.1.4" },
     { name = "h5py", specifier = ">=3.8.0" },
     { name = "matplotlib", specifier = ">=3.7.0" },
@@ -2061,6 +2066,7 @@ provides-extras = ["gui", "numba", "docs", "dev"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "docutils", specifier = ">=0.20" },
     { name = "pyside6-essentials", specifier = ">=6.6" },
     { name = "pytest", specifier = ">=9.1.1" },
     { name = "pytest-qt", specifier = ">=4.4" },

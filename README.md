@@ -140,9 +140,9 @@ fig = mplot.plot_membership_overview(
 
 ---
 
-## Graphical Interface (preview)
+## Graphical Interface
 
-A graphical interface for the photometric membership workflow is under development. Install the optional dependencies and start it with:
+A graphical interface runs the photometric membership workflow. Install the optional dependencies and start it with:
 
 ```bash
 pip install "mgcs-pytools[gui]"
@@ -157,7 +157,7 @@ The interface guides you through five steps:
 4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.
 5. **Results**: adjust the membership threshold and export the catalog, the figures and an equivalent Python script.
 
-Sessions can be saved and reopened (`.mgcs.json`).
+Sessions can be saved and reopened (`.mgcs.json`). The *GUI user guide* and the *parameter reference* of the documentation (`mgcs-docs`, or **Help** in the GUI) describe every step and parameter; **F1** opens the page of the current step.
 
 ---
 

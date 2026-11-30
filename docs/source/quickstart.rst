@@ -1,71 +1,86 @@
-Quickstart Guide
-================
+Quickstart
+==========
 
-This quickstart guide demonstrates basic usage of the kinematic MCMC modeling and statistical decontamination modules.
+The two memberships in a few lines. The :ref:`tutorials <tutorials>` explain every step
+on NGC 6749; the :ref:`GUI <gui-guide>` does the photometric part without code.
 
-1. Kinematic MCMC Mixture Modeling
-----------------------------------
-Fit a 2D Gaussian Mixture Model to proper motion data convolved with measurement errors:
+Photometric membership
+----------------------
+
+.. code-block:: python
+
+   from mgcs_pytools.io import read_catalog, select_rows, write_catalog
+   from mgcs_pytools.statistical_membership import (
+       ColumnMapping,
+       PhotometricConfig,
+       ReddeningParams,
+       compute_statistical_membership,
+   )
+
+   # HST catalog with both fields: different magnitude columns select them
+   catalog = read_catalog("NGC6749.CAT.v1")
+   target = select_rows(catalog, "m6061c > 0 and oktot == 1")
+   parallel = select_rows(catalog, "m6062c > 0 and oktot == 1")
+
+   config = PhotometricConfig.recommended(  # the GUI defaults
+       columns=ColumnMapping(
+           ra="ra", dec="dec",
+           target_band1="m6061c", target_band2="m8141c",
+           target_err1="sm6061", target_err2="sm8141",
+           field_band1="m6062c", field_band2="m8142c",
+       ),
+       reddening=ReddeningParams(  # ACS/WFC F606W and F814W extinction ratios by default
+           to_mag=22.0, to_color=1.75,
+           roi=[(1.0, 0.40), (2.1, 0.40), (0.3, -0.05), (-0.2, -0.05)],
+       ),
+       parallel_fov=0.00205,  # deg^2
+       minstars=1570,
+   )
+   for issue in config.validate():
+       print(issue.severity, issue.message)
+
+   result = compute_statistical_membership(target, parallel, **config.pipeline_kwargs())
+   write_catalog(result, "ngc6749_membership.fits")
+
+``result`` is the target catalog with the columns ``membership``, ``delta_ebv`` and the
+reddening-corrected magnitudes ``m6061c_drcorr`` and ``m8141c_drcorr``. The turn-off and
+the region of interest are easiest to choose in the GUI, which can also export this
+script. Every parameter is described in the :ref:`parameter reference
+<gui-parameter-reference>`.
+
+Proper-motion membership
+------------------------
+
+A mixture of Gaussians in the vector point diagram; two components (cluster and field)
+here, but any number can be used. This analysis is not in the GUI yet.
 
 .. code-block:: python
 
    import numpy as np
-   from mgcs_pytools.mcmc import MCMCEnsembleSampler
+   from mgcs_pytools.mcmc import MCMCEnsembleSampler, get_component_membership_from_mcmc_chain
    from mgcs_pytools.plotting import plot_vpd_and_mdist_component
 
-   # Synthetic data: [pm_ra, pm_dec, epm_ra, epm_dec]
-   N = 500
-   pm_ra = np.random.normal(loc=-3.0, scale=0.8, size=N)
-   pm_dec = np.random.normal(loc=1.5, scale=0.8, size=N)
-   epm_ra = np.full(N, 0.15)
-   epm_dec = np.full(N, 0.15)
-   data = np.column_stack([pm_ra, pm_dec, epm_ra, epm_dec])
+   # columns: pm_ra, pm_dec, error_ra, error_dec [mas/yr]
+   data = stars[["pmra", "pmdec", "pmra_error", "pmdec_error"]].to_numpy()
 
-   # Setup parameter bounds for 1 component (mu1, mu2, sig1, sig2, rho) + weight
-   qmin = np.array([-10.0, -10.0, 0.05, 0.05, -0.99, 0.0])
-   qmax = np.array([10.0, 10.0, 5.0, 5.0, 0.99, 1.0])
+   # uniform priors: cluster (mu_a, mu_d, sigma_a, sigma_d, rho), field (same), cluster fraction
+   qmin = np.array([-4.0, -7.0, 0.0, 0.0, -1.0, -4.0, -7.0, 1.0, 1.0, -1.0, 0.0])
+   qmax = np.array([-2.0, -5.0, 2.0, 2.0, 1.0, -1.0, -3.0, 3.0, 3.0, 1.0, 1.0])
 
    sampler = MCMCEnsembleSampler(
-       data=data,
-       nwalkers=32,
-       nsteps=500,
-       ncomp=1,
-       par_per_comp=5,
-       qmin=qmin,
-       qmax=qmax,
-       pmodel="bivariate_normal",
+       data=data, nwalkers=50, nsteps=10_000, ncomp=2, par_per_comp=5,
+       qmin=qmin, qmax=qmax, pmodel="bivariate_normal",
    )
    sampler.run_emcee()
+   chain = sampler.get_chain(flat=True, discard=500, thin=20)
+   membership = get_component_membership_from_mcmc_chain(chain, data, ncomp=2, par_per_comp=5)
+   # one row per component: membership[0] is the cluster, membership[1] the field
+   plot_vpd_and_mdist_component(data[:, 0], data[:, 1], chain, membership[0], ncomp=2)
 
-   # Retrieve best-fit parameters (50th percentile)
-   params = sampler.get_model_parameters(sampler.sampler, which="percentiles", flat=True)
-   print("Median parameters:", params[1])
+Offline documentation
+---------------------
 
-2. Voronoi CVT Photometric Decontamination
-------------------------------------------
-Compute an adaptive Centroidal Voronoi Tessellation (CVT) grid over a Color-Magnitude Diagram:
+.. code-block:: bash
 
-.. code-block:: python
-
-   import numpy as np
-   from mgcs_pytools.statistical_membership import CVTGrid
-   from mgcs_pytools.plotting import show_cmds_with_voronoi
-
-   # Color (B - V) and Magnitude (V)
-   color = np.random.uniform(0.5, 2.5, 800)
-   mag = np.random.uniform(14.0, 22.0, 800)
-   points = np.column_stack([color, mag])
-
-   # Generate a Lloyd-relaxed CVT grid
-   cvt = CVTGrid(points, which="dilation", iter=3, target_median=5)
-   print(f"Constructed {len(cvt.grid)} Voronoi cells")
-
-3. Viewing Offline Documentation
---------------------------------
-You can open this complete documentation in your browser at any time:
-
-.. code-block:: python
-
-   import mgcs_pytools
-
-   mgcs_pytools.open_docs()
+   mgcs-docs            # open this documentation in the browser
+   mgcs-docs --build    # rebuild it in a development checkout

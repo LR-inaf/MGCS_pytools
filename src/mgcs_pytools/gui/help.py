@@ -54,13 +54,35 @@ def app_icon() -> QIcon:
     return icon
 
 
+GUI_PAGES = {
+    "gui-guide": "gui/index.html",
+    "gui-data": "gui/data.html",
+    "gui-parameters": "gui/parameters.html",
+    "gui-roi": "gui/roi.html",
+    "gui-run": "gui/run.html",
+    "gui-results": "gui/results.html",
+    "gui-parameter-reference": "gui/parameter_reference.html",
+}
+"""Documentation page of each GUI anchor; ``param-*`` anchors are in the reference."""
+
+
+def documentation_page(anchor: str | None) -> str:
+    """Page of the HTML documentation, relative to its root, holding ``anchor``."""
+    if anchor is None:
+        return "index.html"
+    if anchor.startswith("param-"):
+        return GUI_PAGES["gui-parameter-reference"]
+    return GUI_PAGES.get(anchor, "index.html")
+
+
 def documentation_url(anchor: str | None = None) -> QUrl | None:
     """URL of the offline documentation (optionally at a section anchor), or None."""
     path = get_docs_path()
     if path is None:
         return None
-    url = QUrl.fromLocalFile(str(path))
-    if anchor:
+    page = path.parent / documentation_page(anchor)
+    url = QUrl.fromLocalFile(str(page if page.is_file() else path))
+    if anchor and page.is_file():
         url.setFragment(anchor)
     return url
 
@@ -81,6 +103,14 @@ def open_documentation(parent: QWidget | None = None, anchor: str | None = None)
             "The offline documentation is not installed.\nBuild it with:  mgcs-docs --build",
         )
         return False
+    if anchor is not None and not url.hasFragment():
+        QMessageBox.information(
+            parent,
+            "Documentation out of date",
+            "The installed documentation is older than this program and does not contain "
+            "this page: the main page is opened instead.\n\n"
+            "Rebuild it with:  mgcs-docs --build",
+        )
     return QDesktopServices.openUrl(url)
 
 

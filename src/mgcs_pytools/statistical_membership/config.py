@@ -605,3 +605,140 @@ def _check_reddening(params: ReddeningParams) -> list[ValidationIssue]:
             )
         )
     return issues
+
+
+# ---------------------------------------------------------------------- documentation
+PARAMETER_SECTIONS: dict[str, tuple[str, str]] = {
+    "param-columns": (
+        "Catalog columns",
+        "Which catalog columns hold positions, magnitudes and errors.",
+    ),
+    "param-coordinates": (
+        "Coordinate frame",
+        "How the position columns are interpreted. Areas and distances are always computed "
+        "on a tangent plane in arcseconds.",
+    ),
+    "param-extinction": (
+        "Extinction ratios",
+        "A(band)/A(V) of the two filters, for R_V = 3.1. They set the direction of the "
+        "reddening vector; their ratio matters most. The GUI offers presets for the HST "
+        "filters (Casagrande & VandenBerg 2014; Sirianni et al. 2005).",
+    ),
+    "param-turnoff": (
+        "Turn-off",
+        "Origin of the rotated CMD in which the reddening vector is horizontal.",
+    ),
+    "param-roi": (
+        "Region of interest",
+        "Main-sequence region of the rotated CMD whose likely members are the reference "
+        "stars of the differential reddening correction.",
+    ),
+    "param-nref": (
+        "Reference neighbors",
+        "Each star is corrected with the median offset, from the fiducial line, of its "
+        "nearest reference stars on the sky.",
+    ),
+    "param-ord-step": (
+        "Fiducial line",
+        "The fiducial line is the running median of the reference stars along the rotated "
+        "ordinate, interpolated with a cubic spline.",
+    ),
+    "param-threshold": (
+        "Correction threshold",
+        "From the second iteration on, only significant corrections are applied, so that "
+        "photometric noise is not 'corrected'.",
+    ),
+    "param-member-threshold": (
+        "Reference membership threshold",
+        "Only likely members are used as reference stars of the reddening correction.",
+    ),
+    "param-parallel-fov": (
+        "Parallel field area",
+        "Used to rescale the parallel-field star counts to the area of each target region.",
+    ),
+    "param-minstars": (
+        "Spatial regions",
+        "The target is divided into concentric regions, each expected to contain this many "
+        "parallel-field stars.",
+    ),
+    "param-center": (
+        "Cluster center",
+        "Center of the concentric regions.",
+    ),
+    "param-stars-per-cell": (
+        "Voronoi cells",
+        "Size of the CMD cells in which the field stars are subtracted.",
+    ),
+    "param-grid": (
+        "Voronoi grid",
+        "How the CMD cells are built and merged.",
+    ),
+    "param-method": (
+        "Membership method",
+        "How the membership probability is computed from the cell counts.",
+    ),
+    "param-iterations": (
+        "Iterations",
+        "Reddening correction and decontamination are repeated until the reddening converges.",
+    ),
+}
+"""Documentation sections of the parameters, by anchor: (title, introduction)."""
+
+
+def _config_fields() -> list[tuple[str, Any, Any]]:
+    """``(dotted name, field, library default)`` of every documented field."""
+    out = []
+    for prefix, cls in (
+        ("columns.", ColumnMapping),
+        ("reddening.", ReddeningParams),
+        ("", PhotometricConfig),
+    ):
+        for f in fields(cls):
+            if f.metadata:
+                default = f.default if f.default is not MISSING else None
+                out.append((prefix + f.name, f, default))
+    return out
+
+
+def _format_value(value: Any) -> str:
+    return "not set" if value is None else f"``{value!r}``"
+
+
+def parameter_reference_rst() -> str:
+    """reStructuredText reference of every parameter, grouped by documentation anchor.
+
+    The same help texts are used by the GUI tooltips; each section has the anchor of the
+    "?" buttons of the GUI.
+    """
+    recommended = PhotometricConfig.recommended()
+    lines: list[str] = []
+    entries = _config_fields()
+    for anchor, (title, intro) in PARAMETER_SECTIONS.items():
+        lines += [f".. _{anchor}:", "", title, "-" * len(title), "", intro, ""]
+        for name, f, default in entries:
+            meta = f.metadata
+            if meta["anchor"] != anchor:
+                continue
+            gui_default = recommended
+            for part in name.split("."):
+                gui_default = getattr(gui_default, part)
+            details = [f"Default: {_format_value(default)}"]
+            if gui_default != default:
+                details.append(f"GUI default: {_format_value(gui_default)}")
+            if meta["unit"]:
+                details.append(f"unit: {meta['unit']}")
+            if meta["choices"]:
+                details.append("choices: " + ", ".join(f"``{c}``" for c in meta["choices"]))
+            limits = [meta["minimum"], meta["maximum"]]
+            if any(v is not None for v in limits):
+                lo = "" if limits[0] is None else f"{limits[0]:g} <= "
+                hi = "" if limits[1] is None else f" <= {limits[1]:g}"
+                details.append(f"range: ``{lo}value{hi}``")
+            lines += [
+                f"**{meta['label']}** (``{name}``)",
+                f"   {meta['help']}",
+                "",
+                f"   {'; '.join(details)}.",
+                "",
+            ]
+    return "\n".join(lines)

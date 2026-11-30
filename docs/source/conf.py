@@ -6,6 +6,7 @@ from datetime import datetime
 
 # Ensure the package is importable
 sys.path.insert(0, os.path.abspath("../../src"))
+sys.path.insert(0, os.path.abspath("_ext"))
 
 # Project information
 project = "MGCS_pytools"
@@ -23,6 +24,7 @@ extensions = [
     "sphinx.ext.mathjax",
     "sphinx_copybutton",
     "myst_parser",
+    "mgcs_params",
 ]
 
 # Source suffix configuration
