@@ -335,13 +335,15 @@ def plot_vpd_and_mdist_component(
     ax_hx = fig.add_subplot(gs[0, 0:3])
     ax_hy = fig.add_subplot(gs[1:4, 3])
 
-    _draw_vpd(fig, ax_vpd, x, y, membership, xerror, yerror, membership_cmap)
+    corner_ax = fig.add_subplot(gs[0, 3])  # empty corner: holds the color bar
+    corner_ax.axis("off")
+    _draw_vpd(fig, ax_vpd, corner_ax, x, y, membership, xerror, yerror, membership_cmap)
     if xlim is not None:
         ax_vpd.set_xlim(xlim)
     if ylim is not None:
         ax_vpd.set_ylim(ylim)
     columns = (muxpar, muypar, sigxpar, sigypar)
-    _draw_marginals(
+    peak = _draw_marginals(
         ax_hx, ax_hy, x, y, ch, ncomp, par_per_comp, w, columns, (xerror, yerror), colors
     )
     handles = [Line2D([0], [0], color=c, lw=2.0) for c in colors] + [
@@ -350,10 +352,12 @@ def plot_vpd_and_mdist_component(
     ax_hx.legend(handles, labels + ["SUM"], loc="upper left", ncols=2, frameon=False)
 
     ax_vpd.set(aspect="equal", xlabel=vpd_xlabel, ylabel=vpd_ylabel)
+    # PDF range from the highest curve: 4 decades on a log scale
+    pdf_range = (peak * 1e-4, peak * 3) if hist_scale == "log" else (0.0, peak * 1.1)
     ax_hx.set(ylabel="PDF", xticks=[], xlim=ax_vpd.get_xlim(), yscale=hist_scale)
-    ax_hx.set_ylim(1e-4, ax_hx.get_ylim()[1])
+    ax_hx.set_ylim(pdf_range)
     ax_hy.set(xlabel="PDF", yticks=[], ylim=ax_vpd.get_ylim(), xscale=hist_scale)
-    ax_hy.set_xlim(1e-4, ax_hy.get_xlim()[1])
+    ax_hy.set_xlim(pdf_range)
     for ax in (ax_vpd, ax_hx, ax_hy):
         ax.tick_params(which="both", direction="in")
     return fig
@@ -362,6 +366,7 @@ def plot_vpd_and_mdist_component(
 def _draw_vpd(
     fig: Figure,
     ax: Axes,
+    corner_ax: Axes,
     x: NDArray,
     y: NDArray,
     membership: ArrayLike | None,
@@ -382,8 +387,8 @@ def _draw_vpd(
         x, y, s=15, lw=0.5, edgecolor="black", c=np.asarray(membership), cmap=cmap, vmin=0,
         vmax=1, zorder=10,
     )  # fmt: skip
-    cax = inset_axes(ax, width="35%", height="3%", loc="upper right", borderpad=1)
-    cbar = fig.colorbar(sc, cax=cax, orientation="horizontal")
+    cax = inset_axes(corner_ax, width="80%", height="10%", loc="center")
+    cbar = fig.colorbar(sc, cax=cax, orientation="horizontal", label="membership")
     cbar.ax.tick_params(labelsize=8)
 
 
@@ -399,8 +404,11 @@ def _draw_marginals(
     columns: tuple[int, int, int, int],
     errors: tuple[ArrayLike | None, ArrayLike | None],
     colors: Sequence[Any],
-) -> None:
-    """Side panels: data histograms and 5th-95th percentile bands of the model PDFs."""
+) -> float:
+    """Side panels: data histograms and 5th-95th percentile bands of the model PDFs.
+
+    Returns the highest value drawn (histograms and model bands), for the axis limits.
+    """
     xs, ys = np.sort(x), np.sort(y)
     sum_x = np.zeros((ch.shape[0], xs.size))
     sum_y = np.zeros((ch.shape[0], ys.size))
@@ -427,5 +435,10 @@ def _draw_marginals(
         "linewidth": 1.5,
         "edgecolor": "black",
     }
-    ax_hx.hist(x, **hist_kw)
-    ax_hy.hist(y, orientation="horizontal", **hist_kw)
+    counts_x, *_ = ax_hx.hist(x, **hist_kw)
+    counts_y, *_ = ax_hy.hist(y, orientation="horizontal", **hist_kw)
+    model_peak = max(
+        float(np.max(np.percentile(sum_x, 95, axis=0))),
+        float(np.max(np.percentile(sum_y, 95, axis=0))),
+    )
+    return float(max(model_peak, np.max(counts_x), np.max(counts_y)))

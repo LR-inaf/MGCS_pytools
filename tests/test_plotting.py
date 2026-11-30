@@ -190,3 +190,18 @@ def test_deprecated_utils_plotting_still_works():
     for name in plotting.__all__:
         assert getattr(legacy, name) is getattr(plotting, name)
     assert legacy.plot_differential_reddening_map is plot_reddening_map
+
+
+def test_vpd_marginal_limits_and_colorbar_position():
+    rng = np.random.default_rng(1)
+    x, y = rng.normal(0, 1, 300), rng.normal(0, 1, 300)
+    fig = plot_vpd_and_mdist_component(
+        x, y, _two_component_chain(), membership=rng.uniform(0, 1, 300), ncomp=2
+    )
+    ax_vpd, ax_hx, ax_hy = fig.axes[:3]
+    low, high = ax_hx.get_ylim()
+    assert 1e-3 < high < 1e2 and high / low == pytest.approx(3e4)  # 4 decades above peak/3
+    assert ax_hy.get_xlim() == (low, high)
+    colorbar = fig.axes[-1]
+    vpd_box = ax_vpd.get_position()
+    assert not vpd_box.overlaps(colorbar.get_position())  # not on top of the points
