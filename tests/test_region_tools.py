@@ -70,3 +70,23 @@ def test_empty_inputs(sample_grid):
     assert get_regions_count(sample_grid, []) == []
     assert get_pts_in_regions([], []) == []
     assert get_pts_in_regions(sample_grid, []) == []
+
+
+def test_point_on_shared_edge_is_counted_once():
+    from shapely import Polygon
+
+    from mgcs_pytools.statistical_membership.region_tools import (
+        get_pts_in_regions,
+        get_regions_count,
+    )
+
+    left = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
+    right = Polygon([(1, 0), (2, 0), (2, 1), (1, 1)])
+    points = np.array([[1.0, 0.5], [0.5, 0.5], [1.5, 0.5]])  # first one on the shared edge
+
+    counts = dict(get_regions_count([left, right], points))
+    assert sum(counts.values()) == 3
+    assert counts == {0: 2, 1: 1}
+    members = dict(get_pts_in_regions([left, right], points))
+    assert sorted(members[0]) == [0, 1]
+    assert members[1] == [2]

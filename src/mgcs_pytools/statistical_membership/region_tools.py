@@ -8,6 +8,20 @@ from numpy.typing import NDArray
 from shapely import Point, Polygon, STRtree
 
 
+def _single_region_per_point(pt_ids: NDArray, region_ids: NDArray) -> tuple[NDArray, NDArray]:
+    """Keep one region per point (the lowest region index) among the query matches.
+
+    With the ``intersects`` predicate, a point lying exactly on the edge shared by two
+    cells matches both; it must be counted only once.
+    """
+    if len(pt_ids) == 0:
+        return pt_ids, region_ids
+    order = np.lexsort((region_ids, pt_ids))
+    pt_sorted = pt_ids[order]
+    first = np.concatenate(([True], pt_sorted[1:] != pt_sorted[:-1]))
+    return pt_sorted[first], region_ids[order][first]
+
+
 def get_regions_count(
     regions: Sequence[Polygon] | NDArray,
     points: Sequence[Point] | NDArray,
@@ -48,7 +62,7 @@ def get_regions_count(
             pts_geom = shapely.points(coords[:, 0], coords[:, 1])
 
     tree = STRtree(regions)
-    _, region_ids = tree.query(pts_geom, predicate="intersects")
+    _, region_ids = _single_region_per_point(*tree.query(pts_geom, predicate="intersects"))
 
     if len(region_ids) == 0:
         return []
@@ -95,7 +109,7 @@ def get_pts_in_regions(
             pts_geom = shapely.points(coords[:, 0], coords[:, 1])
 
     tree = STRtree(regions)
-    id_pts, id_region = tree.query(pts_geom, predicate="intersects")
+    id_pts, id_region = _single_region_per_point(*tree.query(pts_geom, predicate="intersects"))
 
     if len(id_region) == 0:
         return []
