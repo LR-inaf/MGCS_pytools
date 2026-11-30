@@ -166,6 +166,16 @@ def _region_polygons(fov: Polygon, r_boundaries: list[float]) -> list[Polygon]:
     return subfovs
 
 
+def _field_density(xi: NDArray, eta: NDArray, parallel_fov: float | None) -> float:
+    """Field star density [stars / arcsec^2] of the projected parallel field catalog."""
+    if parallel_fov is not None:
+        area = parallel_fov * 3600.0**2
+    else:
+        points = np.column_stack((xi, eta))
+        area = float(ConvexHull(points).volume)  # in 2D, `volume` is the area
+    return len(xi) / area
+
+
 def spatial_groupby(
     df_cluster: DataFrame,
     df_field: DataFrame,
@@ -174,6 +184,7 @@ def spatial_groupby(
     minstars: int = 200,
     coordinate_frame: str = "sky",
     coordinate_scale: float = 1.0,
+    parallel_fov: float | None = None,
 ) -> tuple[list[DataFrame], list[Polygon], Polygon]:
     """Group stars in the cluster dataframe by their spatial location.
 
@@ -182,8 +193,8 @@ def spatial_groupby(
     convex hull of the cluster star positions is used as the FoV and is split in
     concentric regions (a central disc followed by annuli) around the center of the
     cluster bounding box. Each region has the area expected to contain about ``minstars``
-    field stars, given the field star density estimated from ``df_field``; the last
-    region absorbs the remainder.
+    field stars, given the field star density (number of field stars divided by the
+    parallel field area); the last region absorbs the remainder.
 
     Parameters
     ----------
@@ -204,6 +215,9 @@ def spatial_groupby(
     coordinate_scale : float, optional
         Arcseconds per coordinate unit for the ``"tangent"`` and ``"detector"`` frames
         (e.g. the pixel scale). Default is 1.
+    parallel_fov : float or None, optional
+        Sky area of the parallel field [deg^2], used to compute the field star density.
+        If None, the area of the convex hull of the field stars is used. Default is None.
 
     Returns
     -------
@@ -215,8 +229,7 @@ def spatial_groupby(
         Convex hull of the cluster star positions in the same frame.
     """
     xi_f, eta_f = project_catalog(df_field, racol, deccol, coordinate_frame, coordinate_scale)
-    # field star density (stars / arcsec^2) inside the circle enclosing the field
-    star_density = len(xi_f) / (np.pi * np.max(np.hypot(xi_f, eta_f)) ** 2)
+    star_density = _field_density(xi_f, eta_f, parallel_fov)
     min_area = minstars / star_density
     logger.info(f"Star density: {star_density:.4f} stars / arcsec^2")
     logger.info(f"Min area for at least {minstars} stars: {min_area:.2f} arcsec^2")
@@ -629,6 +642,7 @@ def compute_statistical_membership(
         minstars=minstars,
         coordinate_frame=coordinate_frame,
         coordinate_scale=coordinate_scale,
+        parallel_fov=parallel_fov,
     )
 
     ra_center = df_cluster[racol].min() + (df_cluster[racol].max() - df_cluster[racol].min()) / 2

@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import logging
 import re
 import time
 from pathlib import Path
@@ -29,7 +28,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from mgcs_pytools.statistical_membership import compute_statistical_membership
+from mgcs_pytools.statistical_membership import ProgressReport, compute_statistical_membership
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_DIR = ROOT / "test_catalogs"
@@ -55,7 +54,6 @@ PIPELINE_KWARGS: dict[str, Any] = {
     "parallel_fov": (WFC3_UVIS_SIDE_ARCSEC / 3600.0) ** 2,  # deg^2
     "racol": "ra",
     "deccol": "dec",
-    "minstars": 1000,
     "min_star_per_cell": 3,
     "member_threshold": 0.6,
     "which_voronoi": "dilation",
@@ -81,16 +79,17 @@ def select_fields(cat: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return df_cluster, df_field
 
 
-class _IterationCounter(logging.Handler):
-    """Count the pipeline iterations from its log records."""
+class _ProgressRecorder:
+    """Record iterations and spatial groups from the pipeline progress reports."""
 
     def __init__(self) -> None:
-        super().__init__(level=logging.INFO)
         self.iterations = 0
+        self.n_groups = 0
 
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage().startswith("ITERATION"):
-            self.iterations += 1
+    def __call__(self, report: ProgressReport) -> None:
+        self.n_groups = report.n_groups
+        if report.stage == "iteration":
+            self.iterations = report.iteration
 
 
 def compare(result: pd.DataFrame, reference: pd.DataFrame) -> dict[str, float | list[float]]:
@@ -128,6 +127,9 @@ def main() -> None:
     parser.add_argument("--method", default="montecarlo", choices=["montecarlo", "analytical"])
     parser.add_argument("--iter", type=int, default=100, help="Monte Carlo realizations")
     parser.add_argument("--max-iter", type=int, default=20, help="maximum pipeline iterations")
+    # 1000 in the published run, whose field density used the circle circumscribing the
+    # parallel field (area overestimated by pi/2): 1570 gives the same regions (7 groups)
+    parser.add_argument("--minstars", type=int, default=1570, help="field stars per region")
     parser.add_argument(
         "--parallel-side",
         type=float,
@@ -148,10 +150,7 @@ def main() -> None:
         raise SystemExit("The reference catalog is not aligned with the selected target stars.")
     print(f"target stars: {len(df_cluster)}, parallel field stars: {len(df_field)}")
 
-    counter = _IterationCounter()
-    logging.getLogger("mgcs_pytools").addHandler(counter)
-    logging.getLogger("mgcs_pytools").setLevel(logging.INFO)
-
+    recorder = _ProgressRecorder()
     t0 = time.perf_counter()
     result = compute_statistical_membership(
         df_cluster=df_cluster,
@@ -162,7 +161,12 @@ def main() -> None:
         membership_iter=args.iter,
         max_iter=args.max_iter,
         rng=args.seed,
-        **{**PIPELINE_KWARGS, "parallel_fov": (args.parallel_side / 3600.0) ** 2},
+        progress_callback=recorder,
+        **{
+            **PIPELINE_KWARGS,
+            "parallel_fov": (args.parallel_side / 3600.0) ** 2,
+            "minstars": args.minstars,
+        },
     )
     elapsed = time.perf_counter() - t0
 
@@ -171,7 +175,9 @@ def main() -> None:
         "method": args.method,
         "membership_iter": args.iter,
         "parallel_side_arcsec": args.parallel_side,
-        "pipeline_iterations": counter.iterations,
+        "minstars": args.minstars,
+        "pipeline_iterations": recorder.iterations,
+        "spatial_groups": recorder.n_groups,
         "runtime_s": round(elapsed, 1),
         "paper": PAPER,
         **compare(result, reference),
@@ -179,7 +185,7 @@ def main() -> None:
     print(json.dumps(summary, indent=2))
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}"
+    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}"
     result.to_csv(OUTPUT_DIR / f"ngc6749_phot_{tag}.csv", index=False)
     (OUTPUT_DIR / f"ngc6749_summary_{tag}.json").write_text(json.dumps(summary, indent=2))
 
