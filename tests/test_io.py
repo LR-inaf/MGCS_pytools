@@ -86,7 +86,8 @@ def test_fits_tables_multidim_and_byteorder(tmp_path) -> None:
     )
     path = tmp_path / "two_tables.fits.gz"
     hdul.writeto(path)
-    info = inspect_catalog(path)
+    with pytest.warns(UserWarning, match="Multidimensional"):
+        info = inspect_catalog(path)
     assert info.format == "fits" and info.tables == ["CLUSTER", "FIELD"]
     with pytest.warns(UserWarning, match="Multidimensional"):
         df = read_catalog(path, table="FIELD")
