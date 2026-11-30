@@ -292,8 +292,17 @@ Set alternativo opzionale **"Fitzpatrick 99 (Schlafly & Finkbeiner 2011)"**, da 
    - Sintetico con reddening forte: iterazioni 14/20 → 4/6, rms per stella del ΔE 0.037/0.046 → 0.018/0.021, correlazione con la mappa iniettata 0.82/0.80 → 0.96/0.94.
    - Reddening debole: equivalente.
    - NGC 6749: equivalente entro il rumore (AUC 0.815/0.822 contro 0.824/0.819).
-7. **Rapporto 10× come parametro** (`max_merge_area_ratio`, default 10), per adattarlo a CMD con densità molto diverse.
-8. **Binning di Cappellari & Copin (2003)** (bin accretion + regolarizzazione CVT, pensato per celle con statistica uniforme): un esperimento più ampio, da fare dopo la GUI.
+7. ✅ **Rapporto 10× come parametro** (`max_merge_area_ratio`, default 10, `None` = nessun limite). Esplorazione dei valori su NGC 6749 (AUC sui membri PM, centro di letteratura, 2 seed):
+
+   | Stelle per cella | 3 | 5 | 10 | 20 | nessun limite |
+   |---|---|---|---|---|---|
+   | 3 | 0.809 | 0.813 | 0.819 | 0.820 | 0.818 |
+   | 10 | — | — | 0.793 | — | 0.770 |
+
+   - Con 3 stelle per cella i valori da 10 in su sono equivalenti; con 10 stelle per cella il filtro conta (+0.023).
+   - Sui dati sintetici: tutto entro il rumore.
+   - Erosione ai bordi delle sequenze (p medio dei membri PM al centro meno ai bordi): ~0.20 per tutti i valori. È intrinseca e non dovuta al filtro, quindi è un buon banco di prova per la proposta 8.
+8. **Binning di Cappellari & Copin (2003)** (bin accretion + regolarizzazione CVT, pensato per celle con statistica uniforme): esperimento da fare dopo la GUI, come opzione `which_voronoi="cc03"`. Metriche: AUC sui membri PM ed erosione ai bordi (oggi ~0.20).
 
 ## 6. Rischi e note
 
