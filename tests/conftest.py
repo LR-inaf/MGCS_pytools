@@ -1,5 +1,8 @@
 import os
 
+# Qt widgets are tested without a display
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
 import matplotlib
 
 # Set matplotlib backend to headless Agg
