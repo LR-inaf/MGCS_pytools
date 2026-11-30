@@ -12,8 +12,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from mgcs_pytools import plotting as mplot
 from mgcs_pytools.statistical_membership import compute_statistical_membership
-from mgcs_pytools.utils import plotting as utplot
 
 
 def main():
@@ -97,7 +97,7 @@ def main():
     )
 
     # 3. Diagnostic Plots
-    fig_overview = utplot.plot_membership_overview(
+    fig_overview = mplot.plot_membership_overview(
         btarget=df_output["mag_b_drcorr"],
         vtarget=df_output["mag_v_drcorr"],
         bfield=df_field["mag_b"],
@@ -107,7 +107,7 @@ def main():
     fig_overview.savefig("membership_overview_demo.png", dpi=100)
     plt.close(fig_overview)
 
-    fig_snapshot = utplot.plot_decontamination_snapshot(
+    fig_snapshot = mplot.plot_decontamination_snapshot(
         df_output["mag_b_drcorr"],
         df_output["mag_v_drcorr"],
         df_field["mag_b"],

@@ -6,8 +6,8 @@ import numpy as np
 import pandas as pd  # noqa: F401
 from astropy.coordinates import SkyCoord  # noqa: F401
 
+from mgcs_pytools import plotting as mplot  # noqa: F401
 from mgcs_pytools.statistical_membership import compute_statistical_membership  # noqa: F401
-from mgcs_pytools.utils import plotting as utplot  # noqa: F401
 
 # 1. Import cluster and parallel field catalogs
 CATALOG_PATH_CLUSTER = os.path.abspath("path_to_cluster_catalog.csv")
@@ -71,7 +71,7 @@ min_star_per_cell = 5  # Minimum stars per Voronoi cell for dilation
 # - df_output["delta_ebv"]: differential reddening correction map value
 
 # 4. Visualization Utilities
-# fig = utplot.plot_membership_overview(
+# fig = mplot.plot_membership_overview(
 #     btarget=df_output[cluster_mag[0] + "_drcorr"],
 #     vtarget=df_output[cluster_mag[1] + "_drcorr"],
 #     bfield=df_field[field_mag[0]],
@@ -79,7 +79,7 @@ min_star_per_cell = 5  # Minimum stars per Voronoi cell for dilation
 #     membership=df_output["membership"],
 # )
 
-# fig = utplot.plot_decontamination_snapshot(
+# fig = mplot.plot_decontamination_snapshot(
 #     df_output[cluster_mag[0] + "_drcorr"],
 #     df_output[cluster_mag[1] + "_drcorr"],
 #     df_field[field_mag[0]],
@@ -88,7 +88,7 @@ min_star_per_cell = 5  # Minimum stars per Voronoi cell for dilation
 #     member_threshold=0.8,
 # )
 
-# fig = utplot.plot_spatial_membership(
+# fig = mplot.plot_spatial_membership(
 #     df_output[racol],
 #     df_output[deccol],
 #     df_output["membership"],
@@ -96,7 +96,7 @@ min_star_per_cell = 5  # Minimum stars per Voronoi cell for dilation
 # )
 
 # cluster_center = SkyCoord(ra=150.0 * u.deg, dec=2.0 * u.deg)
-# fig = utplot.plot_differential_reddening_map(
+# fig = mplot.plot_reddening_map(
 #     df_output[racol],
 #     df_output[deccol],
 #     cluster_center.ra.deg,

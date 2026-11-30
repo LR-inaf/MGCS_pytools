@@ -108,7 +108,12 @@ Stato: completata su `feat/gui`, un commit per punto, tutti i controlli verdi.
   - `compute_differential_reddening`: `indices[:, 1:]` scarta sempre il primo vicino, corretto per le stelle di riferimento (sono il vicino di se stesse) ma per le altre scarta il vicino più vicino reale.
   - `get_pts_in_regions` usa il predicato `intersects`: una stella esattamente sul bordo tra due celle viene contata due volte.
 
-### Fase 3 — Riformulazione del plotting
+### Fase 3 — Riformulazione del plotting ✅
+Stato: completata sul branch `feat/plotting` (parte da `feat/gui`).
+- **Scelta di design:** pyplot si usa solo per creare una figura nuova quando non ne viene passata una, così `plt.show()` e i notebook continuano a funzionare. La GUI passa sempre la propria `Figure`, e un test verifica che in quel caso nessuna figura pyplot venga creata.
+- Funzioni nuove per la GUI: `plot_rotated_cmd` (ROI + fiducial) e `plot_voronoi_grid` (PolyCollection, veloce).
+- Correzioni: mappe in arcsec con l'Est a sinistra, scala colori simmetrica, `traceplots` con un solo pannello, pesi del modello nel VPD letti dalla catena.
+
 - Nuovo package `mgcs_pytools.plotting` diviso per tema; `mgcs_pytools.utils.plotting` resta come re-export compatibile (con DeprecationWarning).
 - Ogni funzione: firma tipizzata, parametri opzionali `fig`/`ax`, restituisce `Figure`, nessuna chiamata a `plt.*`, etichette derivate dai nomi delle bande.
 - Correzioni note: in `plot_reddening_map` i `MultipleLocator(0.005/0.01°)` fissi (troppi tick o errore su campi ampi), `plt.ticklabel_format` che agisce sugli assi "correnti", scala colori simmetrica errata se ΔE(B−V) max < 0; mappe spaziali senza RA invertita né aspetto corretto per cos(δ).

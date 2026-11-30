@@ -4,7 +4,8 @@ Subpackages:
 
 - mcmc: Kinematic Markov Chain Monte Carlo (MCMC) mixture modeling of Proper Motions.
 - statistical_membership: Voronoi CVT spatial membership & differential reddening correction.
-- utils: Visualization and plotting utilities.
+- plotting: Diagnostic plots (CMDs, membership, reddening maps, Voronoi grids, MCMC).
+- utils: Deprecated location of the plotting functions.
 """
 
 import os
@@ -24,8 +25,7 @@ if "MPLCONFIGDIR" not in os.environ:
 
 from typing import Any
 
-from . import mcmc, statistical_membership, utils
-from .utils import plotting
+from . import mcmc, plotting, statistical_membership, utils
 
 __version__ = "0.3.0"
 
