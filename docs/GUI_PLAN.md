@@ -273,13 +273,24 @@ Set alternativo opzionale **"Fitzpatrick 99 (Schlafly & Finkbeiner 2011)"**, da 
 | Repo attuale, 1 griglia | 0.807 | 0.770 | 0.342 | ~39 450 |
 | Repo attuale, 10 griglie | **0.83** | 0.755 | 0.355 | ~38 450 (percentili 0.69 / 0.94 / 0.99) |
 
-## 5quater. Ulteriori proposte (in attesa di consenso)
+## 5quater. Secondo giro di miglioramenti (approvati il 2026-11-30)
 
-1. **Criterio di convergenza inefficace.** Dalla seconda iterazione la maschera della correction threshold (|ΔE| > 2σ) aggiorna solo il 4–5 % delle stelle. Per questo la mediana dell'incremento di ΔE(B−V) vale esattamente 0, il criterio "mediana < errore fotometrico" è sempre soddisfatto e la pipeline si ferma sempre dopo 3 iterazioni. Inoltre il confronto mescola unità diverse: ΔE(B−V) contro errore in magnitudine. Su NGC 6749: iterazione 1 mediana |ΔE| = 0.041 (spostamento di colore 0.039 mag); iterazioni 2–3 mediana = 0. Proposta: confrontare la mediana di |ΔE| non mascherato, convertita in spostamento di colore (ΔE · R_V · (r1 − r2)), con l'errore di colore mediano; mantenere `max_iter` come limite.
-2. **Maschera della correction threshold.** Dalla seconda iterazione si correggono solo le stelle con incremento > 2σ, le altre restano invariate. È una scelta voluta (evitare di aggiungere rumore) o va rivista, per esempio applicando la correzione a tutte le stelle con un fattore di smorzamento?
-3. **Centro degli anelli.** Oggi è il centro del riquadro del catalogo del target. Per campi non centrati sul cluster serve un centro esplicito, per esempio da Baumgardt & Vasiliev, impostabile nella GUI. Proposta: parametro opzionale `center`, con il default attuale.
-4. **Default di `grid_realizations` e del metodo.** Con più griglie, il metodo `analytical` elimina il rumore Monte Carlo restando mediato sulle griglie. Proposta: nella GUI default 10 griglie + `analytical` (~1–2 min per NGC 6749), nella libreria lasciare 1.
-5. **Filtro "vicino > 10× l'area" nella dilatazione.** Non è descritto nel paper (che dice "si fondono le celle più vicine partendo dalle più piccole"). Va verificato se è voluto.
+1. **Criterio di convergenza** ✅ (`fix(membership)` convergenza). La pipeline confronta la mediana di |ΔE stimato| (prima della soglia), convertita in spostamento di colore, con l'errore di colore mediano.
+   - NGC 6749: 0.039 → 0.006 mag contro 0.026 mag, quindi sempre 3 iterazioni, ma ora perché il reddening ha davvero convergito.
+   - Sintetico con reddening 4× più forte: 14 iterazioni invece di 3 e pendenza recuperata 0.51 → 0.85. Però la dispersione per stella cresce dopo ~6 iterazioni (rms 0.032 / 0.028 / 0.037 con 3 / 6 / 14 iterazioni).
+2. **Soglia del 2σ** ✅ documentata come filtro del rumore fotometrico (docstring di `differential_reddening`). Il comportamento resta quello di prima. Vedi la proposta 6.
+3. **Centro degli anelli** ✅ (`center`). NGC 6749 con il centro di letteratura (~13″ dal centro del catalogo): AUC 0.807 → 0.824.
+4. **Default per la GUI** ✅ `PhotometricConfig.recommended()`: 10 griglie + metodo `analytical`. NGC 6749: AUC 0.838 (entrambi i seed), ~2 min.
+5. **Filtro 10× della dilatazione**: confrontato con un prototipo "ad accrescimento". In quel prototipo solo le celle sotto il target si fondono, ciascuna con il vicino di densità più simile, e le celle già piene restano congelate. Risultato:
+   - sintetico: equivalente (AUC 0.912 contro 0.909);
+   - NGC 6749: **peggiore** (AUC 0.808 / 0.805 contro 0.824 / 0.819).
+   - **Il filtro attuale resta.** Prototipo in scratchpad, non nel codice.
+
+## 5quinquies. Nuove proposte (in attesa di consenso)
+
+6. **Soglia di correzione per stella invece che globale.** Oggi si corregge una stella se |ΔE| > 2σ della distribuzione di *tutte* le correzioni. Questa soglia non dipende dall'incertezza della singola stima, ed è per questo che con molte iterazioni il rumore si accumula. Proposta: stimare l'incertezza di ogni correzione dalla dispersione dei suoi vicini di riferimento (MAD / √n_ref) e correggere solo dove |ΔE| > k · σ_stella. È un vero filtro del rumore, coerente con l'intento originale. Da validare su sintetico (con reddening debole e forte) e su NGC 6749.
+7. **Rapporto 10× come parametro** (`max_merge_area_ratio`, default 10), per adattarlo a CMD con densità molto diverse.
+8. **Binning di Cappellari & Copin (2003)** (bin accretion + regolarizzazione CVT, pensato per celle con statistica uniforme): un esperimento più ampio, da fare dopo la GUI.
 
 ## 6. Rischi e note
 
