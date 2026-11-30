@@ -58,7 +58,7 @@ mgcs-gui = "mgcs_pytools.gui.app:main"
 package-dir = {"" = "src"}
 
 [tool.setuptools.package-data]
-"mgcs_pytools" = ["_docs_html/**/*"]
+"mgcs_pytools" = ["_docs_html/**/*", "gui/resources/*.svg"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

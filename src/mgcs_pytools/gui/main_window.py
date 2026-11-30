@@ -65,6 +65,7 @@ class MainWindow(QMainWindow):
         self._parse_issues: list[ValidationIssue] = []
         self._run_session = Session()
         self._run_parallel: pd.DataFrame | None = None
+        self.setWindowIcon(gui_help.app_icon())
         self.appearance = Appearance(self.settings, self)
         self.appearance.apply()
         self._restyle_timer = QTimer(self, singleShot=True, interval=150)

@@ -57,5 +57,7 @@ html_theme_options = {
 }
 
 html_static_path = ["_static"]
+html_logo = "_static/images/logo.svg"
+html_favicon = "_static/images/logo.svg"
 html_show_sourcelink = True
 html_copy_source = True

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/source/_static/images/logo.svg" alt="MGCS_pytools logo" width="140"></p>
+
 # MGCS_pytools
 
 **Scientific Python tools for the Missing Globular Cluster Survey ([D. Massari et al. 2025](https://doi.org/10.1051/0004-6361/202554007))**

@@ -218,3 +218,13 @@ def test_gui_entry_point_is_exposed() -> None:
     import mgcs_pytools.gui as gui
 
     assert callable(gui.main)
+
+
+def test_logo_icon_and_about(monkeypatch, qtbot) -> None:
+    assert gui_help.logo_path().is_file()
+    icon = gui_help.app_icon()
+    assert not icon.isNull() and 256 in [s.width() for s in icon.availableSizes()]
+    shown = []
+    monkeypatch.setattr(gui_help.QMessageBox, "exec", lambda self: shown.append(self.text()))
+    gui_help.show_about()
+    assert "MGCS_pytools" in shown[0] and "Voronoi" in shown[0]
