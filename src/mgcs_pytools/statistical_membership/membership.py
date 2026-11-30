@@ -10,10 +10,8 @@ import warnings
 from dataclasses import dataclass
 from typing import Any, Callable
 
-import astropy.units as u
 import matplotlib.pyplot as plt
 import numpy as np
-from astropy.coordinates import SkyCoord
 from numpy.typing import NDArray
 from pandas import DataFrame
 from scipy.spatial import ConvexHull
@@ -21,11 +19,16 @@ from shapely import Point, Polygon
 
 from mgcs_pytools.utils import plotting as utplot
 
+from .coordinates import frame_center, to_tangent_arcsec
 from .cvt_grid import cvtGrid
 from .dr_correction import compute_differential_reddening
 from .region_tools import get_pts_in_regions, get_regions_count
 
 logger = logging.getLogger(__name__)
+
+# temporary columns with the tangent-plane coordinates of the target stars [arcsec]
+_XI_COL = "_xi_arcsec"
+_ETA_COL = "_eta_arcsec"
 
 
 class PipelineCancelled(RuntimeError):
@@ -90,20 +93,97 @@ def _notify(callback: ProgressCallback | None, report: ProgressReport) -> None:
         callback(report)
 
 
+def project_catalog(
+    df: DataFrame, xcol: str, ycol: str, frame: str = "sky", scale: float = 1.0
+) -> tuple[NDArray, NDArray]:
+    """Tangent-plane coordinates [arcsec] of a catalog, centred on its bounding box.
+
+    Parameters
+    ----------
+    df : DataFrame
+        Catalog.
+    xcol, ycol : str
+        Coordinate columns (RA/Dec in degrees for ``frame="sky"``).
+    frame : {"sky", "tangent", "detector"}, optional
+        Coordinate frame (see :mod:`mgcs_pytools.statistical_membership.coordinates`).
+    scale : float, optional
+        Arcseconds per coordinate unit (ignored for ``"sky"``). Default is 1.
+
+    Returns
+    -------
+    xi, eta : NDArray
+        Projected coordinates [arcsec].
+    """
+    x = df[xcol].to_numpy(dtype=float)
+    y = df[ycol].to_numpy(dtype=float)
+    return to_tangent_arcsec(x, y, frame_center(x, y, frame), frame, scale)
+
+
+def _radial_boundaries(fov: Polygon, max_r: float, region_area: float) -> list[float]:
+    """Radii of concentric regions of ``fov`` (centred on the origin) of equal area."""
+    from scipy.optimize import root_scalar
+
+    center_pt = Point(0.0, 0.0)
+
+    def fov_area_within(r: float) -> float:
+        return center_pt.buffer(r).intersection(fov).area
+
+    r_boundaries = [0.0]
+    current_r_in = 0.0
+    current_area_in = 0.0
+    while True:
+        if fov.area - current_area_in < region_area:
+            r_boundaries.append(max_r)
+            break
+
+        def area_diff(r: float) -> float:
+            return fov_area_within(r) - current_area_in - region_area
+
+        try:
+            res = root_scalar(area_diff, bracket=[current_r_in, max_r], method="brentq")
+        except ValueError:
+            r_boundaries.append(max_r)
+            break
+        r_boundaries.append(res.root)
+        current_r_in = res.root
+        current_area_in = fov_area_within(res.root)
+    return r_boundaries
+
+
+def _region_polygons(fov: Polygon, r_boundaries: list[float]) -> list[Polygon]:
+    """Disc and annuli (clipped to ``fov``) delimited by ``r_boundaries``."""
+    center_pt = Point(0.0, 0.0)
+    subfovs = []
+    for i in range(1, len(r_boundaries)):
+        r_in, r_out = r_boundaries[i - 1], r_boundaries[i]
+        if r_in == 0.0:
+            subf = center_pt.buffer(r_out).intersection(fov)
+        elif i == len(r_boundaries) - 1:
+            subf = fov.difference(center_pt.buffer(r_in))
+        else:
+            subf = center_pt.buffer(r_out).difference(center_pt.buffer(r_in)).intersection(fov)
+        subfovs.append(subf)
+    return subfovs
+
+
 def spatial_groupby(
     df_cluster: DataFrame,
     df_field: DataFrame,
     racol: str,
     deccol: str,
     minstars: int = 200,
+    coordinate_frame: str = "sky",
+    coordinate_scale: float = 1.0,
 ) -> tuple[list[DataFrame], list[Polygon], Polygon]:
     """Group stars in the cluster dataframe by their spatial location.
 
-    The convex hull of the cluster star positions is used as the FoV and is split in
+    Both catalogs are projected on a tangent plane in arcseconds (see
+    :func:`project_catalog`), so areas are true sky areas whatever the input frame. The
+    convex hull of the cluster star positions is used as the FoV and is split in
     concentric regions (a central disc followed by annuli) around the center of the
-    RA/DEC range. Each region has the area expected to contain about ``minstars`` field
-    stars, given the field star density estimated from ``df_field``; the last region
-    absorbs the remainder. Coordinates and areas are in degrees.
+    cluster bounding box. Each region has the area expected to contain about ``minstars``
+    field stars, given the field star density estimated from ``df_field``; the last
+    region absorbs the remainder.
 
     Parameters
     ----------
@@ -112,123 +192,50 @@ def spatial_groupby(
     df_field : DataFrame
         DataFrame containing the field stars.
     racol : str
-        Name of the column containing the RA of the stars.
+        Name of the column with the first coordinate (RA for sky coordinates).
     deccol : str
-        Name of the column containing the DEC of the stars.
+        Name of the column with the second coordinate (Dec for sky coordinates).
     minstars : int, optional
         Target number of field stars in each region (sets the area of the regions).
         Default is 200.
+    coordinate_frame : {"sky", "tangent", "detector"}, optional
+        Frame of the coordinates: RA/Dec in degrees, tangent-plane coordinates or
+        detector pixels. Default is ``"sky"``.
+    coordinate_scale : float, optional
+        Arcseconds per coordinate unit for the ``"tangent"`` and ``"detector"`` frames
+        (e.g. the pixel scale). Default is 1.
 
     Returns
     -------
     groups : list of DataFrame
         List of DataFrames, each containing the cluster stars in a region.
     subfovs : list of Polygon
-        List of Polygons, each containing the area of a region.
+        Regions in the cluster tangent plane [arcsec], centred on the cluster.
     fov : Polygon
-        Convex hull of the cluster star positions, used as the FoV.
+        Convex hull of the cluster star positions in the same frame.
     """
-    from scipy.optimize import root_scalar
-
-    # Calculate the field star density and the min area for at least min stars
-    ra_center_field = df_field[racol].min() + (df_field[racol].max() - df_field[racol].min()) / 2
-    dec_center_field = (
-        df_field[deccol].min() + (df_field[deccol].max() - df_field[deccol].min()) / 2
-    )
-
-    field_center = SkyCoord(ra_center_field, dec_center_field, unit=u.deg)
-
-    center_sep = field_center.separation(
-        SkyCoord(
-            df_field[racol],
-            df_field[deccol],
-            unit="deg",
-        )
-    ).arcsec
-
-    df_field = df_field.copy()
-    df_field.loc[:, "center_sep"] = center_sep
-
-    area_conversion = 3600**2
-    star_density = df_field.shape[0] / (np.pi * df_field["center_sep"].max() ** 2)
+    xi_f, eta_f = project_catalog(df_field, racol, deccol, coordinate_frame, coordinate_scale)
+    # field star density (stars / arcsec^2) inside the circle enclosing the field
+    star_density = len(xi_f) / (np.pi * np.max(np.hypot(xi_f, eta_f)) ** 2)
     min_area = minstars / star_density
-    min_area_deg2 = min_area / area_conversion
-
-    logger.info(f"Star density: {star_density:.2f} stars / arcsec^2")
+    logger.info(f"Star density: {star_density:.4f} stars / arcsec^2")
     logger.info(f"Min area for at least {minstars} stars: {min_area:.2f} arcsec^2")
 
-    # groupby the cluster dataframe in bins with at least minstars
-    ra_center = df_cluster[racol].min() + (df_cluster[racol].max() - df_cluster[racol].min()) / 2
-    dec_center = (
-        df_cluster[deccol].min() + (df_cluster[deccol].max() - df_cluster[deccol].min()) / 2
-    )
+    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale)
+    points = np.column_stack((xi, eta))
+    hull = ConvexHull(points)
+    fov = Polygon(points[hull.vertices])
+    radii = np.hypot(xi, eta)
+    max_r = float(radii.max()) + 1e-3
 
-    # make the FoV polygon from coordinates
-    hull = ConvexHull(df_cluster.loc[:, [racol, deccol]].values)
-    fov = Polygon(hull.points[hull.vertices])
-
-    center_pt = Point(ra_center, dec_center)
-    total_fov_area = fov.area
-
-    r_boundaries = [0.0]
-    current_r_in = 0.0
-    current_area_in = 0.0
-
-    # max possible radius
-    max_r = np.max(np.linalg.norm(hull.points - np.array([ra_center, dec_center]), axis=1))
-    max_r += 1e-5
-
-    def get_fov_intersect_area(r: float) -> float:
-        return center_pt.buffer(r).intersection(fov).area
-
-    while True:
-        if total_fov_area - current_area_in < min_area_deg2:
-            r_boundaries.append(max_r)
-            break
-
-        def area_diff(r: float) -> float:
-            return get_fov_intersect_area(r) - current_area_in - min_area_deg2
-
-        try:
-            res = root_scalar(area_diff, bracket=[current_r_in, max_r], method="brentq")
-            r_out = res.root
-            r_boundaries.append(r_out)
-            current_r_in = r_out
-            current_area_in = get_fov_intersect_area(r_out)
-        except ValueError:
-            r_boundaries.append(max_r)
-            break
-
-    subfovs = []
-    for i in range(1, len(r_boundaries)):
-        r_in = r_boundaries[i - 1]
-        r_out = r_boundaries[i]
-
-        if r_in == 0.0:
-            subf = center_pt.buffer(r_out).intersection(fov)
-        elif i == len(r_boundaries) - 1:
-            subf = fov.difference(center_pt.buffer(r_in))
-        else:
-            annulus = center_pt.buffer(r_out).difference(center_pt.buffer(r_in))
-            subf = annulus.intersection(fov)
-
-        subfovs.append(subf)
-
-    # Compute radial separation of all stars to cluster center
-    # the Euclidean metric was used in Shapely buffers (r was in degrees)
-    radii = np.sqrt((df_cluster[racol] - ra_center) ** 2 + (df_cluster[deccol] - dec_center) ** 2)
+    r_boundaries = _radial_boundaries(fov, max_r, min_area)
+    subfovs = _region_polygons(fov, r_boundaries)
 
     groups = []
     for i in range(1, len(r_boundaries)):
-        r_in = r_boundaries[i - 1]
-        r_out = r_boundaries[i]
-
-        if i == len(r_boundaries) - 1:
-            mask = (radii >= r_in) & (radii <= r_out)
-        else:
-            mask = (radii >= r_in) & (radii < r_out)
-
-        groups.append(df_cluster[mask].copy())
+        r_in, r_out = r_boundaries[i - 1], r_boundaries[i]
+        upper = radii <= r_out if i == len(r_boundaries) - 1 else radii < r_out
+        groups.append(df_cluster[(radii >= r_in) & upper].copy())
 
     return groups, subfovs, fov
 
@@ -494,6 +501,8 @@ def compute_statistical_membership(
     membership_method: str = "montecarlo",
     max_iter: int = 20,
     rng: np.random.Generator | int | None = None,
+    coordinate_frame: str = "sky",
+    coordinate_scale: float = 1.0,
     progress_callback: ProgressCallback | None = None,
     should_stop: StopCallback | None = None,
 ) -> DataFrame:
@@ -534,7 +543,7 @@ def compute_statistical_membership(
         The keys ``'band1'``, ``'band2'``, ``'xcol'`` and ``'ycol'`` are set by this
         function on an internal copy (the input dictionary is not modified).
     parallel_fov : float
-        Area of the parallel (field) FoV in deg^2.
+        Sky area of the parallel (field) FoV in deg^2.
     member_threshold : float, optional
         Membership threshold to consider a star as a reference member of the cluster.
         Default is 0.6.
@@ -579,6 +588,13 @@ def compute_statistical_membership(
     rng : numpy.random.Generator, int or None, optional
         Random generator (or seed) of the ``"montecarlo"`` membership. Pass an integer
         for reproducible results. Default is None.
+    coordinate_frame : {"sky", "tangent", "detector"}, optional
+        Frame of the ``racol``/``deccol`` coordinates: RA/Dec in degrees, coordinates
+        already projected on a tangent plane, or detector pixels. All areas and
+        distances are computed on a tangent plane in arcsec. Default is ``"sky"``.
+    coordinate_scale : float, optional
+        Arcseconds per coordinate unit for the ``"tangent"`` and ``"detector"``
+        frames (e.g. the pixel scale in arcsec/pixel). Default is 1.
     progress_callback : callable or None, optional
         Called with a :class:`ProgressReport` after the reddening correction of every
         iteration, after every spatial group and at the end of every iteration.
@@ -611,6 +627,8 @@ def compute_statistical_membership(
         racol=racol,
         deccol=deccol,
         minstars=minstars,
+        coordinate_frame=coordinate_frame,
+        coordinate_scale=coordinate_scale,
     )
 
     ra_center = df_cluster[racol].min() + (df_cluster[racol].max() - df_cluster[racol].min()) / 2
@@ -618,7 +636,8 @@ def compute_statistical_membership(
         df_cluster[deccol].min() + (df_cluster[deccol].max() - df_cluster[deccol].min()) / 2
     )
 
-    fov_ratio = [subfov.area / parallel_fov for subfov in subfovs]
+    # sub-FoV areas are in arcsec^2, parallel_fov in deg^2
+    fov_ratio = [subfov.area / (parallel_fov * 3600.0**2) for subfov in subfovs]
 
     field_pts = np.column_stack(
         (
@@ -636,8 +655,12 @@ def compute_statistical_membership(
     dr_params["band1"] = dr_band1_corr
     dr_params["band2"] = dr_band2_corr
 
-    dr_params["xcol"] = racol
-    dr_params["ycol"] = deccol
+    # nearest reference stars are searched on the tangent plane (true angular distances)
+    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale)
+    df_cluster[_XI_COL] = xi
+    df_cluster[_ETA_COL] = eta
+    dr_params["xcol"] = _XI_COL
+    dr_params["ycol"] = _ETA_COL
 
     df_cluster["delta_ebv"] = 0.0
     df_cluster["membership"] = 1.0
@@ -779,7 +802,7 @@ def compute_statistical_membership(
             break
         it += 1
 
-    return df_cluster
+    return df_cluster.drop(columns=[_XI_COL, _ETA_COL])
 
 
 # Backward compatibility alias

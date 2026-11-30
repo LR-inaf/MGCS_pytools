@@ -73,6 +73,8 @@ def test_valid_config_has_no_errors() -> None:
         ({"membership_method": "bayesian"}, "membership_method"),
         ({"membership_iter": 0}, "membership_iter"),
         ({"parallel_fov": -1.0}, "parallel_fov"),
+        ({"coordinate_frame": "galactic"}, "coordinate_frame"),
+        ({"coordinate_scale": 0.0}, "coordinate_scale"),
     ],
 )
 def test_out_of_range_values_are_errors(change: dict, bad_field: str) -> None:

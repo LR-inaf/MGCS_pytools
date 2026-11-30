@@ -263,6 +263,24 @@ class PhotometricConfig:
         minimum=0.0,
         anchor="param-parallel-fov",
     )
+    coordinate_frame: str = param(
+        "sky",
+        label="Coordinate frame",
+        help="'sky': RA/Dec in degrees; 'tangent': coordinates already projected on a "
+        "tangent plane; 'detector': pixel coordinates. Areas and distances are always "
+        "computed on a tangent plane in arcsec.",
+        choices=("sky", "tangent", "detector"),
+        anchor="param-coordinates",
+    )
+    coordinate_scale: float = param(
+        1.0,
+        label="Coordinate scale",
+        help="Arcseconds per coordinate unit for the 'tangent' and 'detector' frames "
+        "(e.g. 0.04 arcsec/pixel, 60 for arcmin). Ignored for 'sky'.",
+        unit="arcsec/unit",
+        minimum=1e-9,
+        anchor="param-coordinates",
+    )
     member_threshold: float = param(
         0.6,
         label="Reference membership threshold",
@@ -393,6 +411,8 @@ class PhotometricConfig:
             "membership_method": self.membership_method,
             "max_iter": self.max_iter,
             "rng": self.seed,
+            "coordinate_frame": self.coordinate_frame,
+            "coordinate_scale": self.coordinate_scale,
         }
 
     def to_dict(self) -> dict[str, Any]:
