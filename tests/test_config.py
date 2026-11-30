@@ -75,6 +75,7 @@ def test_valid_config_has_no_errors() -> None:
         ({"parallel_fov": -1.0}, "parallel_fov"),
         ({"coordinate_frame": "galactic"}, "coordinate_frame"),
         ({"coordinate_scale": 0.0}, "coordinate_scale"),
+        ({"max_merge_area_ratio": 0.5}, "max_merge_area_ratio"),
     ],
 )
 def test_out_of_range_values_are_errors(change: dict, bad_field: str) -> None:

@@ -79,3 +79,30 @@ def test_bounded_vor_regions_lie_inside_bbox():
         v = vor.vertices[region]
         assert np.all((v[:, 0] >= bbox[0] - 1e-9) & (v[:, 0] <= bbox[1] + 1e-9))
         assert np.all((v[:, 1] >= bbox[2] - 1e-9) & (v[:, 1] <= bbox[3] + 1e-9))
+
+
+def _small_and_big_cells():
+    from shapely import Polygon
+
+    small = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])  # area 1
+    big = Polygon([(1, 0), (21, 0), (21, 1), (1, 1)])  # area 20, shares an edge
+    return np.array([small, big])
+
+
+def test_aggregate_regions_respects_max_area_ratio():
+    from mgcs_pytools.statistical_membership.cvt_grid import _aggregate_regions
+
+    cells = _small_and_big_cells()
+    assert len(_aggregate_regions(cells, max_area_ratio=10.0)) == 2  # 20x larger: not merged
+    assert len(_aggregate_regions(cells, max_area_ratio=None)) == 1
+    assert len(_aggregate_regions(cells, max_area_ratio=25.0)) == 1
+
+
+def test_dilate_grid_stops_when_no_merge_is_possible():
+    from mgcs_pytools.statistical_membership.cvt_grid import _dilate_grid
+
+    cells = _small_and_big_cells()
+    points = np.array([[0.5, 0.5], [10.0, 0.5]])
+    # the median target can never be reached without merging: the loop must end
+    out = _dilate_grid(cells, points, target_median=5, max_area_ratio=10.0)
+    assert len(out) == 2

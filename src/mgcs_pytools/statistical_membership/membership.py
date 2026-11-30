@@ -431,6 +431,7 @@ def _decontaminate_group(
     do_dilation: bool,
     membership_iter: int,
     membership_method: str,
+    max_merge_area_ratio: float | None,
     rng: np.random.Generator,
 ) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
     """Statistical decontamination of one spatial group on its Voronoi CMD grid.
@@ -444,6 +445,8 @@ def _decontaminate_group(
     fov_ratio : float
         Area of the group region divided by the area of the parallel field.
     min_star_per_cell, which_voronoi, do_dilation, membership_iter, membership_method
+        See :func:`compute_statistical_membership`.
+    max_merge_area_ratio : float or None
         See :func:`compute_statistical_membership`.
     rng : numpy.random.Generator
         Random generator of the Monte Carlo membership.
@@ -469,6 +472,7 @@ def _decontaminate_group(
         dilate=dilate,
         which=which_voronoi,
         target_median=min_star_per_cell,
+        max_merge_area_ratio=max_merge_area_ratio,
     )
     regions = (
         cvt_grid.dilated_grid if (dilate and cvt_grid.dilated_grid is not None) else cvt_grid.grid
@@ -496,7 +500,7 @@ def _decontaminate_group_averaged(
     errors: tuple[NDArray, NDArray],
     field_pts: NDArray,
     fov_ratio: float,
-    grid_args: tuple[int, str, bool, int, str],
+    grid_args: tuple[int, str, bool, int, str, float | None],
     n_realizations: int,
     rng: np.random.Generator,
 ) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
@@ -520,7 +524,7 @@ def _decontaminate_group_averaged(
         Area of the group region divided by the area of the parallel field.
     grid_args : tuple
         ``(min_star_per_cell, which_voronoi, do_dilation, membership_iter,
-        membership_method)``.
+        membership_method, max_merge_area_ratio)``.
     n_realizations : int
         Number of grid realizations.
     rng : numpy.random.Generator
@@ -608,6 +612,7 @@ def compute_statistical_membership(
     coordinate_frame: str = "sky",
     coordinate_scale: float = 1.0,
     grid_realizations: int = 1,
+    max_merge_area_ratio: float | None = 10.0,
     center: tuple[float, float] | None = None,
     progress_callback: ProgressCallback | None = None,
     should_stop: StopCallback | None = None,
@@ -709,6 +714,11 @@ def compute_statistical_membership(
         each grid and the membership is averaged over the realizations, which reduces
         the sensitivity of the result to the exact grid. The run time grows linearly.
         Default is 1 (single grid on the observed positions).
+    max_merge_area_ratio : float or None, optional
+        During the dilation, a cell absorbs only the neighbors whose area is at most
+        this many times its own, so that the small cells of dense sequences are not
+        merged with the large, almost empty cells at their edges. None removes the limit.
+        Default is 10.
     center : tuple of float or None, optional
         Cluster center, in the units of ``racol``/``deccol``, used as the center of the
         concentric spatial regions. Default is None (center of the bounding box of the
@@ -796,7 +806,14 @@ def compute_statistical_membership(
         )
 
     n_groups = len(groups)
-    grid_args = (min_star_per_cell, which_voronoi, do_dilation, membership_iter, membership_method)
+    grid_args = (
+        min_star_per_cell,
+        which_voronoi,
+        do_dilation,
+        membership_iter,
+        membership_method,
+        max_merge_area_ratio,
+    )
     it = 0
     it_stop = None
     while True:

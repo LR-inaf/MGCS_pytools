@@ -366,6 +366,16 @@ class PhotometricConfig:
         "(only for the 'dilation' grid).",
         anchor="param-grid",
     )
+    max_merge_area_ratio: float | None = param(
+        10.0,
+        label="Max merge area ratio",
+        help="During the cell merging, a cell absorbs only neighbors at most this many "
+        "times larger, so that dense sequences are not eroded by the large, almost empty "
+        "cells at their edges. It matters more with many stars per cell; values below 10 "
+        "degraded NGC 6749 slightly. Leave empty for no limit.",
+        minimum=1.0,
+        anchor="param-grid",
+    )
     grid_realizations: int = param(
         1,
         label="Grid realizations",
@@ -479,6 +489,7 @@ class PhotometricConfig:
             "coordinate_frame": self.coordinate_frame,
             "coordinate_scale": self.coordinate_scale,
             "grid_realizations": self.grid_realizations,
+            "max_merge_area_ratio": self.max_merge_area_ratio,
             "center": self.center,
         }
 
