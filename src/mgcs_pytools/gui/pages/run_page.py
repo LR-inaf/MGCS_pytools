@@ -8,6 +8,8 @@ import threading
 
 import numpy as np
 import pandas as pd
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import Normalize
 from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -28,6 +30,7 @@ from mgcs_pytools.statistical_membership.membership import (
     compute_statistical_membership,
 )
 
+from ..appearance import MEMBERSHIP_CMAPS, REDDENING_CMAPS, Appearance
 from ..widgets.mpl_canvas import MplCanvas
 from ..workers import FunctionWorker
 from .data_page import robust_cmd_limits
@@ -67,8 +70,10 @@ class RunPage(QWidget):
     result_ready = Signal(object)
     running_changed = Signal(bool)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, appearance: Appearance | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.appearance = appearance
+        self._membership: np.ndarray | None = None
         self._target: pd.DataFrame | None = None
         self._parallel: pd.DataFrame | None = None
         self._config = PhotometricConfig.recommended()
@@ -181,6 +186,7 @@ class RunPage(QWidget):
             return
         self._stop.clear()
         self._delta_ebv = np.zeros(len(self._target))
+        self._membership = None
         worker = FunctionWorker(
             run_pipeline, self._target, self._parallel, copy.deepcopy(self._config)
         )
@@ -250,20 +256,33 @@ class RunPage(QWidget):
             target[c.columns.ra], target[c.columns.dec],
             ra0=c.center[0] if c.center else None,
             dec0=c.center[1] if c.center else None, delta_E_B_V=self._delta_ebv, ax=ax_map,
-            frame=c.coordinate_frame,
+            frame=c.coordinate_frame, cmap=self._cmaps()[1],
         )  # fmt: skip
         ax_map.set_title("Differential reddening so far")
         b1, b2 = target[c.columns.target_band1], target[c.columns.target_band2]
         labels = cmd_labels(c.columns.target_band1, c.columns.target_band2)
+        self._membership = membership
         if membership is None:
             plotting.plot_cmd(b1, b2, ax_cmd, title="Target (uncorrected)", **labels)
         else:
+            cmap = self._cmaps()[0]
             plotting.plot_cmd(
-                b1, b2, ax_cmd, color=membership, cmap="coolwarm", alpha=0.6,
+                b1, b2, ax_cmd, color=membership, cmap=cmap, alpha=0.6,
                 title="Membership after this iteration", **labels,
             )  # fmt: skip
+            fig.colorbar(ScalarMappable(Normalize(0, 1), cmap=cmap), ax=ax_cmd, label="Membership")
         ax_cmd.set(**robust_cmd_limits(b1, b2))
         self.canvas.draw()
+
+    def _cmaps(self) -> tuple[str, str]:
+        """Membership and reddening colormaps."""
+        if self.appearance is None:
+            return MEMBERSHIP_CMAPS[0], REDDENING_CMAPS[0]
+        return self.appearance.membership_cmap, self.appearance.reddening_cmap
+
+    def refresh_plots(self) -> None:
+        """Redraw after a change of theme or colormap."""
+        self._draw_live(self._membership)
 
     def _finish(self) -> None:
         self._worker = None

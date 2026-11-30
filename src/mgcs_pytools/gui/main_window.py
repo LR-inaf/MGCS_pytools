@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Callable
 
 import pandas as pd
-from PySide6.QtCore import QSettings, Qt
-from PySide6.QtGui import QAction, QCloseEvent, QKeySequence
+from PySide6.QtCore import QSettings, Qt, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QCloseEvent, QKeySequence
 from PySide6.QtWidgets import (
     QDockWidget,
     QFileDialog,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 from mgcs_pytools.statistical_membership.config import ValidationIssue
 
 from . import help as gui_help
+from .appearance import THEMES, Appearance
 from .pages.data_page import DataPage
 from .pages.parameters_page import ParametersPage
 from .pages.results_page import ResultsPage
@@ -31,6 +32,7 @@ from .pages.roi_page import RoiPage
 from .pages.run_page import RunPage
 from .session import SESSION_SUFFIX, Session
 from .widgets.log_panel import LogPanel
+from .widgets.mpl_canvas import MplCanvas
 
 STEPS = ("1. Data", "2. Parameters", "3. Region of interest", "4. Run", "5. Results")
 STEP_TIPS = (
@@ -63,6 +65,11 @@ class MainWindow(QMainWindow):
         self._parse_issues: list[ValidationIssue] = []
         self._run_session = Session()
         self._run_parallel: pd.DataFrame | None = None
+        self.appearance = Appearance(self.settings, self)
+        self.appearance.apply()
+        self._restyle_timer = QTimer(self, singleShot=True, interval=150)
+        self._restyle_timer.timeout.connect(self._restyle)
+        self.appearance.changed.connect(self._restyle_timer.start)
         self._build_central()
         self._create_pages()
         self._build_log_dock()
@@ -104,8 +111,8 @@ class MainWindow(QMainWindow):
         self.data_page = DataPage()
         self.parameters_page = ParametersPage()
         self.roi_page = RoiPage()
-        self.run_page = RunPage()
-        self.results_page = ResultsPage()
+        self.run_page = RunPage(self.appearance)
+        self.results_page = ResultsPage(self.appearance)
         for page in (
             self.data_page,
             self.parameters_page,
@@ -161,6 +168,14 @@ class MainWindow(QMainWindow):
         self._add_action(file_menu, "&Quit", self.close, QKeySequence.StandardKey.Quit)
         view_menu = self.menuBar().addMenu("&View")
         view_menu.addAction(self.log_dock.toggleViewAction())
+        theme_menu = view_menu.addMenu("&Theme")
+        self.theme_actions = QActionGroup(self)
+        for key, label in THEMES.items():
+            action = theme_menu.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(key == self.appearance.theme)
+            action.triggered.connect(lambda _=False, k=key: self.appearance.set_theme(k))
+            self.theme_actions.addAction(action)
         help_menu = self.menuBar().addMenu("&Help")
         self._add_action(
             help_menu,
@@ -276,6 +291,13 @@ class MainWindow(QMainWindow):
         self._update_title()
         self.statusBar().showMessage(f"Session saved: {written}", 5000)
         return True
+
+    def _restyle(self) -> None:
+        """Redraw every plot with the current theme and colormaps."""
+        for canvas in self.findChildren(MplCanvas):
+            canvas.restyle()
+        for page in (self.data_page, self.roi_page, self.run_page, self.results_page):
+            page.refresh_plots()
 
     # ------------------------------------------------------------------ run
     def _on_running(self, running: bool) -> None:

@@ -212,6 +212,15 @@ def test_main_window_runs_the_whole_workflow(qtbot, tmp_path: Path, catalogs) ->
     n_default = results.members().sum()
     results.spin.setValue(0.9)
     assert results.members().sum() < n_default
+    results.tabs.setCurrentIndex(0)
+    results.membership_cmap.setCurrentText("viridis")
+    assert window.appearance.membership_cmap == "viridis"
+
+    def overview_cmaps() -> set[str]:
+        figure = results.canvases["Overview"].figure
+        return {c.get_cmap().name for ax in figure.axes for c in ax.collections}
+
+    qtbot.waitUntil(lambda: "viridis" in overview_cmaps(), timeout=TIMEOUT)
     files = results.export_figures(tmp_path, "png")
     assert len(files) == 4 and all(f.stat().st_size > 0 for f in files)
     results.only_members.setChecked(True)

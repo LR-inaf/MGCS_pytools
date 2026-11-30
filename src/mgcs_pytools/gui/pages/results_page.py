@@ -7,6 +7,7 @@ import logging
 from pathlib import Path
 from typing import Any, Callable
 
+import matplotlib as mpl
 import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
@@ -30,6 +31,13 @@ from mgcs_pytools import plotting
 from mgcs_pytools.io import write_catalog
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
 
+from ..appearance import (
+    LIGHT_STYLE,
+    MEMBERSHIP_CMAPS,
+    REDDENING_CMAPS,
+    Appearance,
+    colormap_combo,
+)
 from ..script import python_script
 from ..session import Session
 from ..widgets.mpl_canvas import MplCanvas
@@ -41,14 +49,16 @@ CATALOG_FILTER = (
 )
 FIGURE_FORMATS = ("png", "pdf", "svg")
 TABS = ("Overview", "Decontamination", "Spatial distribution", "Reddening map")
+EXPORT_SIZE = (11.0, 9.0)
 THRESHOLD_TABS = {"Decontamination", "Spatial distribution"}
 
 
 class ResultsPage(QWidget):
     """Plots of the membership with an adjustable threshold, and exports."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, appearance: Appearance | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.appearance = appearance
         self._result: pd.DataFrame | None = None
         self._parallel: pd.DataFrame | None = None
         self._session = Session()
@@ -76,6 +86,23 @@ class ResultsPage(QWidget):
         top.addWidget(self.slider, stretch=1)
         top.addWidget(self.spin)
         top.addWidget(self.count)
+        self.membership_cmap = colormap_combo(
+            MEMBERSHIP_CMAPS, self.appearance.membership_cmap if self.appearance else None
+        )
+        self.membership_cmap.setToolTip("Colormap of the membership (0 = field, 1 = member).")
+        self.reddening_cmap = colormap_combo(
+            REDDENING_CMAPS, self.appearance.reddening_cmap if self.appearance else None
+        )
+        self.reddening_cmap.setToolTip(
+            "Colormap of the differential reddening map (diverging maps keep zero in the middle)."
+        )
+        for combo in (self.membership_cmap, self.reddening_cmap):
+            combo.currentTextChanged.connect(self._on_cmap)
+        top.addSpacing(16)
+        top.addWidget(QLabel("Membership colors:"))
+        top.addWidget(self.membership_cmap)
+        top.addWidget(QLabel("Reddening colors:"))
+        top.addWidget(self.reddening_cmap)
 
         self.tabs = QTabWidget()
         self.canvases: dict[str, MplCanvas] = {}
@@ -97,7 +124,9 @@ class ResultsPage(QWidget):
         self.figure_format.addItems(FIGURE_FORMATS)
         self.figure_format.setToolTip("Format of the exported figures.")
         self.export_figures_button = QPushButton("Export figures…")
-        self.export_figures_button.setToolTip("Save every plot of this page in a folder.")
+        self.export_figures_button.setToolTip(
+            "Save every plot of this page in a folder, on a white background."
+        )
         self.export_figures_button.clicked.connect(self.export_figures_dialog)
         self.export_script_button = QPushButton("Export Python script…")
         self.export_script_button.setToolTip(
@@ -225,8 +254,9 @@ class ResultsPage(QWidget):
         assert self._result is not None
         b1, b2, f1, f2, labels = self._bands()
         plotting.plot_membership_overview(
-            b1, b2, f1, f2, self._result["membership"], fig=fig, **labels, **self._limits()
-        )
+            b1, b2, f1, f2, self._result["membership"], fig=fig,
+            cmd_cmap=self.membership_cmap.currentText(), **labels, **self._limits(),
+        )  # fmt: skip
 
     def _draw_decontamination(self, fig: Figure) -> None:
         assert self._result is not None
@@ -253,9 +283,29 @@ class ResultsPage(QWidget):
             self._result[c.columns.ra], self._result[c.columns.dec],
             ra0=c.center[0] if c.center else None,
             dec0=c.center[1] if c.center else None, delta_E_B_V=self._result["delta_ebv"], ax=ax,
-            frame=c.coordinate_frame,
+            frame=c.coordinate_frame, cmap=self.reddening_cmap.currentText(),
         )  # fmt: skip
         ax.set_title("Differential reddening")
+
+    def _on_cmap(self) -> None:
+        if self.appearance is not None:
+            self.appearance.set_membership_cmap(self.membership_cmap.currentText())
+            self.appearance.set_reddening_cmap(self.reddening_cmap.currentText())
+        else:
+            self.refresh_plots()
+
+    def refresh_plots(self) -> None:
+        """Redraw after a change of theme or colormap."""
+        if self.appearance is not None:
+            for combo, name in (
+                (self.membership_cmap, self.appearance.membership_cmap),
+                (self.reddening_cmap, self.appearance.reddening_cmap),
+            ):
+                combo.blockSignals(True)
+                combo.setCurrentText(name)
+                combo.blockSignals(False)
+        self._drawn.clear()
+        self._draw_current()
 
     # ------------------------------------------------------------------ exports
     def export_catalog(self, path: str | Path) -> Path:
@@ -268,14 +318,17 @@ class ResultsPage(QWidget):
 
     def export_figures(self, folder: str | Path, fmt: str = "png") -> list[Path]:
         """Save every plot in ``folder``; return the written files."""
-        written = []
-        for name in TABS:
-            fig = self.draw_tab(name)
-            if fig is None:
-                continue
-            path = Path(folder) / f"{name.lower().replace(' ', '_')}.{fmt}"
-            fig.savefig(path, dpi=200)
-            written.append(path)
+        written: list[Path] = []
+        if self._result is None:
+            return written
+        painters = self._painters()
+        with mpl.rc_context(LIGHT_STYLE):  # white background whatever the GUI theme
+            for name in TABS:
+                fig = Figure(figsize=EXPORT_SIZE, layout="constrained")
+                painters[name](fig)
+                path = Path(folder) / f"{name.lower().replace(' ', '_')}.{fmt}"
+                fig.savefig(path, dpi=200)
+                written.append(path)
         logger.info("%d figures written to %s", len(written), folder)
         return written
 

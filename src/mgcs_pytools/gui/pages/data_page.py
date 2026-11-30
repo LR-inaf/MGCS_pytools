@@ -276,6 +276,10 @@ class DataPage(QWidget):
             fig.clear()
         self.canvas.draw()
 
+    def refresh_plots(self) -> None:
+        """Redraw after a change of theme."""
+        self.update_preview()
+
     # ------------------------------------------------------------------ session
     def update_session(self, session: Session) -> None:
         """Write the state of the page into ``session``."""

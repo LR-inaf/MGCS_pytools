@@ -199,6 +199,11 @@ class RoiPage(QWidget):
         self._show_turnoff(mag, color)
         self._on_turnoff_edited()
 
+    def refresh_plots(self) -> None:
+        """Redraw after a change of theme."""
+        self._draw_cmd()
+        self._draw_rotated()
+
     # ------------------------------------------------------------------ turn-off
     def _show_turnoff(self, mag: float | None, color: float | None) -> None:
         self.to_mag_edit.setText(format_number(None if mag is None else round(mag, 4)))
