@@ -3,6 +3,26 @@ Statistical Membership & Reddening (``mgcs_pytools.statistical_membership``)
 
 .. automodule:: mgcs_pytools.statistical_membership
 
+Configuration
+-------------
+See also the :ref:`parameter reference <gui-parameter-reference>`.
+
+.. autoclass:: mgcs_pytools.statistical_membership.PhotometricConfig
+   :members: recommended, validate, validate_catalogs, pipeline_kwargs, to_dict, from_dict, to_json, from_json
+
+.. autoclass:: mgcs_pytools.statistical_membership.ColumnMapping
+   :members:
+
+.. autoclass:: mgcs_pytools.statistical_membership.ReddeningParams
+   :members:
+
+.. autoclass:: mgcs_pytools.statistical_membership.ValidationIssue
+
+Extinction presets
+------------------
+.. automodule:: mgcs_pytools.statistical_membership.extinction
+   :members: ExtinctionPreset, find_preset, PRESETS
+
 Centroidal Voronoi Tessellation (CVT) Grid
 ------------------------------------------
 .. autoclass:: mgcs_pytools.statistical_membership.CVTGrid

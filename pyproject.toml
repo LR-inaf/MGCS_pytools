@@ -48,6 +48,7 @@ dev = [
     "mypy>=1.10.0",
     "pytest-qt>=4.4",
     "PySide6-Essentials>=6.6",
+    "docutils>=0.20",
 ]
 
 [project.scripts]
@@ -68,6 +69,7 @@ dev = [
     "pytest>=9.1.1",
     "pytest-qt>=4.4",
     "PySide6-Essentials>=6.6",
+    "docutils>=0.20",
 ]
 
 [project.urls]

@@ -10,7 +10,11 @@ It provides robust, vectorized, and accelerated statistical tools for:
 2. **Statistical Photometric Membership Decontamination** (:mod:`mgcs_pytools.statistical_membership`):
    Decontaminating cluster Color-Magnitude Diagrams (CMD) from field star contamination using adaptive Centroidal Voronoi Tessellations (CVT), Lloyd relaxation, and iterative differential reddening (:math:`\Delta E(B-V)`) map corrections.
 
-3. **Astrophysical Diagnostic Plotting** (:mod:`mgcs_pytools.plotting`):
+3. **Graphical interface** (:ref:`gui-guide`):
+   The photometric membership workflow step by step, from the catalogs to the exported
+   results, without writing code.
+
+4. **Astrophysical Diagnostic Plotting** (:mod:`mgcs_pytools.plotting`):
    Production-ready publication figures: Vector Point Diagrams with marginal model distributions, MCMC trace and corner plots, CMD Voronoi tessellations, differential reddening maps, and spatial membership diagnostics.
 
 Offline Documentation Access
@@ -43,6 +47,12 @@ User Guide & Tutorials
 
    installation
    quickstart
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Graphical Interface
+
+   gui/index
 
 .. toctree::
    :maxdepth: 2
