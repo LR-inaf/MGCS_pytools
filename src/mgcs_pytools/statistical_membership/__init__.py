@@ -4,6 +4,7 @@ The decontamination relies on an adaptive Voronoi (CVT) grid in the colour-magni
 diagram, combined with a differential reddening correction.
 """
 
+from .config import ColumnMapping, PhotometricConfig, ReddeningParams, ValidationIssue
 from .cvt_grid import CVTGrid, cvtGrid
 from .dr_correction import (
     FiducialLine,
@@ -24,6 +25,10 @@ from .membership import (
 from .region_tools import get_pts_in_regions, get_regions_count
 
 __all__ = [
+    "PhotometricConfig",
+    "ColumnMapping",
+    "ReddeningParams",
+    "ValidationIssue",
     "compute_statistical_membership",
     "ProgressReport",
     "PipelineCancelled",

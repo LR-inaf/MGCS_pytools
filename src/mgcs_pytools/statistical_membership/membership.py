@@ -480,18 +480,18 @@ def compute_statistical_membership(
     field_mag_col: list[str],
     dr_params: dict[str, Any],
     parallel_fov: float,
-    member_threshold: float = 0.8,
+    member_threshold: float = 0.6,
     minstars: int = 200,
     racol: str = "RA",
     deccol: str = "DEC",
     min_star_per_cell: int = 3,
-    membership_iter: int = 1000,
+    membership_iter: int = 100,
     roi: Any = None,
     plot_dred: bool = False,
     plot_voronoi: bool = False,
     which_voronoi: str = "dilation",
     do_dilation: bool = True,
-    membership_method: str = "analytical",
+    membership_method: str = "montecarlo",
     max_iter: int = 20,
     rng: np.random.Generator | int | None = None,
     progress_callback: ProgressCallback | None = None,
@@ -532,12 +532,12 @@ def compute_statistical_membership(
         'ordinate' to calculate the ridge line (default 0.1).
 
         The keys ``'band1'``, ``'band2'``, ``'xcol'`` and ``'ycol'`` are set by this
-        function (the dictionary is modified in place).
+        function on an internal copy (the input dictionary is not modified).
     parallel_fov : float
         Area of the parallel (field) FoV in deg^2.
     member_threshold : float, optional
         Membership threshold to consider a star as a reference member of the cluster.
-        Default is 0.8.
+        Default is 0.6.
     minstars : int, optional
         Target number of field stars in each spatial region (see
         :func:`spatial_groupby`). Default is 200.
@@ -550,7 +550,7 @@ def compute_statistical_membership(
         :class:`CVTGrid`). Default is 3.
     membership_iter : int, optional
         Number of iterations to perform for the membership calculation
-        (used by the ``"montecarlo"`` method). Default is 1000.
+        (used by the ``"montecarlo"`` method). Default is 100.
     roi : list of tuple of float or shapely.Polygon or None, optional
         Region of interest for the differential reddening correction, given as the
         polygon vertices (or the polygon) in the rotated (abscissa, ordinate) CMD plane.
@@ -572,7 +572,7 @@ def compute_statistical_membership(
         cell reaches ``min_star_per_cell`` (only for ``which_voronoi="dilation"``).
         Default is True.
     membership_method : {"analytical", "montecarlo"}, optional
-        Method to compute the membership probability. Default is ``"analytical"``.
+        Method to compute the membership probability. Default is ``"montecarlo"``.
     max_iter : int, optional
         Maximum number of differential reddening and decontamination iterations.
         Default is 20.
@@ -599,6 +599,7 @@ def compute_statistical_membership(
         If ``should_stop`` returns True.
     """
     rng = np.random.default_rng(rng)
+    dr_params = dict(dr_params)
 
     # make a copy to preserve the original dataframe
     df_cluster = df_cluster.copy()
