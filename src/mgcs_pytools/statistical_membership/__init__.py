@@ -17,6 +17,8 @@ from .dr_correction import (
     rotate_cmd,
     unrotate_cmd,
 )
+from .extinction import PRESETS as EXTINCTION_PRESETS
+from .extinction import ExtinctionPreset, find_preset
 from .membership import (
     PipelineCancelled,
     ProgressReport,
@@ -31,6 +33,9 @@ __all__ = [
     "ColumnMapping",
     "ReddeningParams",
     "ValidationIssue",
+    "EXTINCTION_PRESETS",
+    "ExtinctionPreset",
+    "find_preset",
     "compute_statistical_membership",
     "ProgressReport",
     "PipelineCancelled",
