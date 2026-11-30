@@ -105,6 +105,7 @@ def test_coarse_fiducial_bins_give_a_warning() -> None:
 def test_json_roundtrip(tmp_path) -> None:
     config = _valid_config()
     config.seed = 7
+    config.center = (150.001, 2.0005)
     path = tmp_path / "config.json"
     config.to_json(path)
     assert PhotometricConfig.from_json(path) == config

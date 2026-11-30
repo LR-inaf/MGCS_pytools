@@ -77,3 +77,21 @@ def test_spatial_groupby_detector_frame_matches_sky() -> None:
     )
     assert [len(g) for g in groups_pix] == [len(g) for g in groups_sky]
     assert fov_pix.area == pytest.approx(fov_sky.area, rel=1e-3)
+
+
+def test_spatial_groupby_explicit_center() -> None:
+    cluster, field = _catalogs_at(0.0)
+    default_groups, _, _ = spatial_groupby(cluster, field, "ra", "dec", 200)
+    # an explicit center equal to the footprint center gives the same regions
+    x0, y0 = frame_center(cluster["ra"].to_numpy(), cluster["dec"].to_numpy())
+    same_groups, _, _ = spatial_groupby(cluster, field, "ra", "dec", 200, center=(x0, y0))
+    assert [len(g) for g in same_groups] == [len(g) for g in default_groups]
+    # an off-center cluster position moves the central region and its stars
+    off_groups, subfovs, fov = spatial_groupby(
+        cluster, field, "ra", "dec", 200, center=(x0 + 0.01, y0)
+    )
+    central = off_groups[0]
+    assert np.median(central["ra"]) > x0 + 0.005
+    # regions are expressed around the given center: the footprint is shifted by -36"
+    assert abs(subfovs[0].centroid.x) < 5.0
+    assert fov.centroid.x == pytest.approx(-36.0, abs=2.0)

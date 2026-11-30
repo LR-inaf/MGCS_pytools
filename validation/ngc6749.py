@@ -47,6 +47,7 @@ DR_PARAMS: dict[str, Any] = {
 }
 ROI = np.array([[1.0, 0.40], [2.1, 0.40], [0.3, -0.05], [-0.2, -0.05]])
 WFC3_UVIS_SIDE_ARCSEC = 163.0
+LITERATURE_CENTER = (286.314, 1.8999722)  # 19:05:15.36 +01:53:59.9 (deg)
 PIPELINE_KWARGS: dict[str, Any] = {
     "target_mag_col": ["m6061c", "m8141c"],
     "target_mag_col_error": ["sm6061", "sm8141"],
@@ -138,6 +139,11 @@ def main() -> None:
     parser.add_argument("--method", default="montecarlo", choices=["montecarlo", "analytical"])
     parser.add_argument("--iter", type=int, default=100, help="Monte Carlo realizations")
     parser.add_argument("--grids", type=int, default=1, help="grid realizations per region")
+    parser.add_argument(
+        "--literature-center",
+        action="store_true",
+        help="use the cluster center 19:05:15.36 +01:53:59.9 instead of the footprint center",
+    )
     parser.add_argument("--max-iter", type=int, default=20, help="maximum pipeline iterations")
     # 1000 in the published run, whose field density used the circle circumscribing the
     # parallel field (area overestimated by pi/2): 1570 gives the same regions (7 groups)
@@ -175,6 +181,7 @@ def main() -> None:
         rng=args.seed,
         progress_callback=recorder,
         grid_realizations=args.grids,
+        center=LITERATURE_CENTER if args.literature_center else None,
         **{
             **PIPELINE_KWARGS,
             "parallel_fov": (args.parallel_side / 3600.0) ** 2,
@@ -190,6 +197,7 @@ def main() -> None:
         "parallel_side_arcsec": args.parallel_side,
         "minstars": args.minstars,
         "grid_realizations": args.grids,
+        "literature_center": args.literature_center,
         "pipeline_iterations": recorder.iterations,
         "spatial_groups": recorder.n_groups,
         "runtime_s": round(elapsed, 1),
@@ -199,7 +207,10 @@ def main() -> None:
     print(json.dumps(summary, indent=2))
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    tag = f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}_grids{args.grids}"
+    tag = (
+        f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}_grids{args.grids}"
+        + ("_litcenter" if args.literature_center else "")
+    )
     result.to_csv(OUTPUT_DIR / f"ngc6749_phot_{tag}.csv", index=False)
     (OUTPUT_DIR / f"ngc6749_summary_{tag}.json").write_text(json.dumps(summary, indent=2))
 

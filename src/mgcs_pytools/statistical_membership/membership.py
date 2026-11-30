@@ -99,9 +99,14 @@ def _notify(callback: ProgressCallback | None, report: ProgressReport) -> None:
 
 
 def project_catalog(
-    df: DataFrame, xcol: str, ycol: str, frame: str = "sky", scale: float = 1.0
+    df: DataFrame,
+    xcol: str,
+    ycol: str,
+    frame: str = "sky",
+    scale: float = 1.0,
+    center: tuple[float, float] | None = None,
 ) -> tuple[NDArray, NDArray]:
-    """Tangent-plane coordinates [arcsec] of a catalog, centred on its bounding box.
+    """Tangent-plane coordinates [arcsec] of a catalog, centred on ``center``.
 
     Parameters
     ----------
@@ -113,6 +118,9 @@ def project_catalog(
         Coordinate frame (see :mod:`mgcs_pytools.statistical_membership.coordinates`).
     scale : float, optional
         Arcseconds per coordinate unit (ignored for ``"sky"``). Default is 1.
+    center : tuple of float or None, optional
+        Projection center in the input units. Default is None (center of the bounding
+        box of the catalog).
 
     Returns
     -------
@@ -121,7 +129,9 @@ def project_catalog(
     """
     x = df[xcol].to_numpy(dtype=float)
     y = df[ycol].to_numpy(dtype=float)
-    return to_tangent_arcsec(x, y, frame_center(x, y, frame), frame, scale)
+    if center is None:
+        center = frame_center(x, y, frame)
+    return to_tangent_arcsec(x, y, center, frame, scale)
 
 
 def _radial_boundaries(fov: Polygon, max_r: float, region_area: float) -> list[float]:
@@ -190,14 +200,15 @@ def spatial_groupby(
     coordinate_frame: str = "sky",
     coordinate_scale: float = 1.0,
     parallel_fov: float | None = None,
+    center: tuple[float, float] | None = None,
 ) -> tuple[list[DataFrame], list[Polygon], Polygon]:
     """Group stars in the cluster dataframe by their spatial location.
 
     Both catalogs are projected on a tangent plane in arcseconds (see
     :func:`project_catalog`), so areas are true sky areas whatever the input frame. The
     convex hull of the cluster star positions is used as the FoV and is split in
-    concentric regions (a central disc followed by annuli) around the center of the
-    cluster bounding box. Each region has the area expected to contain about ``minstars``
+    concentric regions (a central disc followed by annuli) around ``center`` (by default
+    the center of the cluster bounding box). Each region has the area expected to contain about ``minstars``
     field stars, given the field star density (number of field stars divided by the
     parallel field area); the last region absorbs the remainder.
 
@@ -223,6 +234,10 @@ def spatial_groupby(
     parallel_fov : float or None, optional
         Sky area of the parallel field [deg^2], used to compute the field star density.
         If None, the area of the convex hull of the field stars is used. Default is None.
+    center : tuple of float or None, optional
+        Center of the concentric regions, in the units of ``racol``/``deccol`` (e.g. the
+        cluster center from the literature). Default is None (center of the bounding box
+        of the cluster catalog).
 
     Returns
     -------
@@ -239,7 +254,7 @@ def spatial_groupby(
     logger.info(f"Star density: {star_density:.4f} stars / arcsec^2")
     logger.info(f"Min area for at least {minstars} stars: {min_area:.2f} arcsec^2")
 
-    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale)
+    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale, center)
     points = np.column_stack((xi, eta))
     hull = ConvexHull(points)
     fov = Polygon(points[hull.vertices])
@@ -593,6 +608,7 @@ def compute_statistical_membership(
     coordinate_frame: str = "sky",
     coordinate_scale: float = 1.0,
     grid_realizations: int = 1,
+    center: tuple[float, float] | None = None,
     progress_callback: ProgressCallback | None = None,
     should_stop: StopCallback | None = None,
 ) -> DataFrame:
@@ -693,6 +709,10 @@ def compute_statistical_membership(
         each grid and the membership is averaged over the realizations, which reduces
         the sensitivity of the result to the exact grid. The run time grows linearly.
         Default is 1 (single grid on the observed positions).
+    center : tuple of float or None, optional
+        Cluster center, in the units of ``racol``/``deccol``, used as the center of the
+        concentric spatial regions. Default is None (center of the bounding box of the
+        target catalog).
     progress_callback : callable or None, optional
         Called with a :class:`ProgressReport` after the reddening correction of every
         iteration, after every spatial group and at the end of every iteration.
@@ -728,11 +748,14 @@ def compute_statistical_membership(
         coordinate_frame=coordinate_frame,
         coordinate_scale=coordinate_scale,
         parallel_fov=parallel_fov,
+        center=center,
     )
 
-    ra_center = df_cluster[racol].min() + (df_cluster[racol].max() - df_cluster[racol].min()) / 2
-    dec_center = (
-        df_cluster[deccol].min() + (df_cluster[deccol].max() - df_cluster[deccol].min()) / 2
+    # center used by the legacy reddening map plot (plot_dred)
+    ra_center, dec_center = (
+        center
+        if center is not None
+        else frame_center(df_cluster[racol], df_cluster[deccol], coordinate_frame)
     )
 
     # sub-FoV areas are in arcsec^2, parallel_fov in deg^2
@@ -755,7 +778,7 @@ def compute_statistical_membership(
     dr_params["band2"] = dr_band2_corr
 
     # nearest reference stars are searched on the tangent plane (true angular distances)
-    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale)
+    xi, eta = project_catalog(df_cluster, racol, deccol, coordinate_frame, coordinate_scale, center)
     df_cluster[_XI_COL] = xi
     df_cluster[_ETA_COL] = eta
     dr_params["xcol"] = _XI_COL

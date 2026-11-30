@@ -281,6 +281,14 @@ class PhotometricConfig:
         minimum=1e-9,
         anchor="param-coordinates",
     )
+    center: tuple[float, float] | None = param(
+        None,
+        label="Cluster center",
+        help="Center of the concentric spatial regions, in the units of the coordinate "
+        "columns (e.g. RA/Dec of the cluster center from the literature). Leave empty to "
+        "use the center of the target catalog footprint.",
+        anchor="param-center",
+    )
     member_threshold: float = param(
         0.6,
         label="Reference membership threshold",
@@ -423,6 +431,7 @@ class PhotometricConfig:
             "coordinate_frame": self.coordinate_frame,
             "coordinate_scale": self.coordinate_scale,
             "grid_realizations": self.grid_realizations,
+            "center": self.center,
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -437,6 +446,8 @@ class PhotometricConfig:
         reddening = dict(data.pop("reddening", {}))
         if reddening.get("roi") is not None:
             reddening["roi"] = [(float(x), float(y)) for x, y in reddening["roi"]]
+        if data.get("center") is not None:
+            data["center"] = (float(data["center"][0]), float(data["center"][1]))
         return cls(columns=columns, reddening=ReddeningParams(**reddening), **data)
 
     def to_json(self, path: str | Path | None = None) -> str:
@@ -460,7 +471,7 @@ def _check_ranges(obj: Any, prefix: str) -> list[ValidationIssue]:
     issues = []
     for f in fields(obj):
         meta, value = f.metadata, getattr(obj, f.name)
-        if not meta or value is None or isinstance(value, (bool, list)):
+        if not meta or value is None or isinstance(value, (bool, list, tuple)):
             continue
         label = meta["label"]
         if meta["choices"] and value not in meta["choices"]:
