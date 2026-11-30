@@ -143,7 +143,9 @@ def make_catalogs(seed: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     return df_cluster, df_field
 
 
-def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame:
+def run_scenario(
+    scenario: Scenario, mc_seed: int | None = None, **pipeline_kwargs: Any
+) -> pd.DataFrame:
     """Run the photometric membership pipeline on a scenario.
 
     Parameters
@@ -153,6 +155,9 @@ def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame
     mc_seed : int or None, optional
         Seed of the random generator used by the Monte Carlo membership.
         Defaults to ``scenario.seed``.
+    **pipeline_kwargs
+        Extra keyword arguments of :func:`compute_statistical_membership`
+        (e.g. ``progress_callback``).
 
     Returns
     -------
@@ -188,6 +193,7 @@ def run_scenario(scenario: Scenario, mc_seed: int | None = None) -> pd.DataFrame
         membership_method=scenario.method,
         max_iter=scenario.max_iter,
         rng=scenario.seed if mc_seed is None else mc_seed,
+        **pipeline_kwargs,
     )
     return out.loc[:, list(OUTPUT_COLUMNS)]
 

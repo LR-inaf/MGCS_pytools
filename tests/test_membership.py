@@ -107,19 +107,20 @@ def test_compute_statistical_membership():
         )
 
         try:
-            res = compute_statistical_membership(
-                df_cluster,
-                df_field,
-                target_mag_col=["mag1", "mag2"],
-                target_mag_col_error=["mag1_err", "mag2_err"],
-                field_mag_col=["mag1", "mag2"],
-                dr_params=dr_params,
-                parallel_fov=1.0,
-                minstars=50,
-                min_star_per_cell=2,
-                membership_iter=10,
-                plot_voronoi=True,
-            )
+            with pytest.warns(DeprecationWarning, match="plot_dred and plot_voronoi"):
+                res = compute_statistical_membership(
+                    df_cluster,
+                    df_field,
+                    target_mag_col=["mag1", "mag2"],
+                    target_mag_col_error=["mag1_err", "mag2_err"],
+                    field_mag_col=["mag1", "mag2"],
+                    dr_params=dr_params,
+                    parallel_fov=1.0,
+                    minstars=50,
+                    min_star_per_cell=2,
+                    membership_iter=10,
+                    plot_voronoi=True,
+                )
             assert "membership" in res.columns
             assert "delta_ebv" in res.columns
         except Exception as e:
@@ -177,3 +178,40 @@ def test_get_membership_montecarlo_seed_reproducible():
     a = get_membership(cell_counts, cell_points, [1, 2], rng=42, **kwargs)
     b = get_membership(cell_counts, cell_points, [1, 2], rng=42, **kwargs)
     np.testing.assert_array_equal(a, b)
+
+
+def test_progress_callback_reports_every_step() -> None:
+    from golden_scenarios import SCENARIOS, run_scenario
+
+    from mgcs_pytools.statistical_membership import ProgressReport
+
+    reports: list[ProgressReport] = []
+    run_scenario(SCENARIOS[0], progress_callback=reports.append)
+
+    stages = [r.stage for r in reports]
+    n_iter = stages.count("iteration")
+    n_groups = reports[0].n_groups
+    assert n_iter >= 1
+    assert stages.count("reddening") == n_iter
+    assert stages.count("group") == n_iter * n_groups
+    assert reports[-1].stage == "iteration"
+    assert reports[-1].membership is not None
+    assert reports[0].delta_ebv is not None
+    group_ids = [r.group for r in reports if r.stage == "group"][:n_groups]
+    assert group_ids == list(range(1, n_groups + 1))
+
+
+def test_should_stop_cancels_the_pipeline() -> None:
+    from golden_scenarios import SCENARIOS, run_scenario
+
+    from mgcs_pytools.statistical_membership import PipelineCancelled
+
+    calls = {"n": 0}
+
+    def stop_after_two_checks() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 2
+
+    with pytest.raises(PipelineCancelled):
+        run_scenario(SCENARIOS[0], should_stop=stop_after_two_checks)
+    assert calls["n"] == 3

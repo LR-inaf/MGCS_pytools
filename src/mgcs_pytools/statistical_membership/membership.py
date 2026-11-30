@@ -6,7 +6,9 @@ probability of each star.
 """
 
 import logging
-from typing import Any
+import warnings
+from dataclasses import dataclass
+from typing import Any, Callable
 
 import astropy.units as u
 import matplotlib.pyplot as plt
@@ -24,6 +26,68 @@ from .dr_correction import compute_differential_reddening
 from .region_tools import get_pts_in_regions, get_regions_count
 
 logger = logging.getLogger(__name__)
+
+
+class PipelineCancelled(RuntimeError):
+    """Raised when ``should_stop`` asks :func:`compute_statistical_membership` to stop."""
+
+
+@dataclass(frozen=True)
+class ProgressReport:
+    """Progress information sent by :func:`compute_statistical_membership`.
+
+    Attributes
+    ----------
+    stage : {"reddening", "group", "iteration"}
+        ``"reddening"`` after the differential reddening correction of an iteration,
+        ``"group"`` after the decontamination of a spatial group, ``"iteration"`` at the
+        end of an iteration.
+    iteration : int
+        Current iteration (1-based).
+    max_iter : int
+        Maximum number of iterations.
+    n_groups : int
+        Number of spatial groups (concentric regions).
+    group : int or None
+        Current group (1-based) for the ``"group"`` stage, None otherwise.
+    message : str
+        Human readable description of the step.
+    delta_ebv : NDArray or None
+        Differential reddening correction of the current iteration (``"reddening"``).
+    membership : NDArray or None
+        Membership of all target stars at the end of the iteration (``"iteration"``).
+    regions : NDArray or None
+        Voronoi cells used for the current group (``"group"``).
+    converged : bool
+        True if the convergence criterion has been met (``"iteration"``).
+    """
+
+    stage: str
+    iteration: int
+    max_iter: int
+    n_groups: int
+    group: int | None = None
+    message: str = ""
+    delta_ebv: NDArray | None = None
+    membership: NDArray | None = None
+    regions: NDArray | None = None
+    converged: bool = False
+
+
+ProgressCallback = Callable[[ProgressReport], None]
+StopCallback = Callable[[], bool]
+
+
+def _check_stop(should_stop: StopCallback | None) -> None:
+    """Raise :class:`PipelineCancelled` if the caller asked to stop."""
+    if should_stop is not None and should_stop():
+        raise PipelineCancelled("Statistical membership computation cancelled.")
+
+
+def _notify(callback: ProgressCallback | None, report: ProgressReport) -> None:
+    """Send a progress report to the callback, if any."""
+    if callback is not None:
+        callback(report)
 
 
 def spatial_groupby(
@@ -318,6 +382,96 @@ def get_membership(
     return np.column_stack((pts_all_arr, membership_probs))
 
 
+def _decontaminate_group(
+    cluster_pts: NDArray,
+    field_pts: NDArray,
+    fov_ratio: float,
+    min_star_per_cell: int,
+    which_voronoi: str,
+    do_dilation: bool,
+    membership_iter: int,
+    membership_method: str,
+    rng: np.random.Generator,
+) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
+    """Statistical decontamination of one spatial group on its Voronoi CMD grid.
+
+    Parameters
+    ----------
+    cluster_pts : NDArray
+        (colour, magnitude) of the target stars of the group, shape (N, 2).
+    field_pts : NDArray
+        (colour, magnitude) of the parallel field stars, shape (M, 2).
+    fov_ratio : float
+        Area of the group region divided by the area of the parallel field.
+    min_star_per_cell, which_voronoi, do_dilation, membership_iter, membership_method
+        See :func:`compute_statistical_membership`.
+    rng : numpy.random.Generator
+        Random generator of the Monte Carlo membership.
+
+    Returns
+    -------
+    membership : NDArray
+        (K, 2) array of positional star indices (within the group) and memberships.
+    regions : NDArray
+        Voronoi cells used.
+    points_in_regions : list of tuple
+        Target star indices of every cell (see :func:`get_pts_in_regions`).
+    """
+    dilate = do_dilation and min_star_per_cell <= len(cluster_pts)
+    if do_dilation and not dilate:
+        logger.info(
+            f"\tNot enough stars in this region ({len(cluster_pts)}, requested {min_star_per_cell})"
+        )
+
+    cvt_grid = cvtGrid(
+        cluster_pts,
+        iter=1,
+        dilate=dilate,
+        which=which_voronoi,
+        target_median=min_star_per_cell,
+    )
+    regions = (
+        cvt_grid.dilated_grid if (dilate and cvt_grid.dilated_grid is not None) else cvt_grid.grid
+    )
+
+    cell_field_counts = get_regions_count(regions, field_pts)
+    points_in_regions = get_pts_in_regions(regions, cluster_pts)
+    active_regions = [el[0] for el in points_in_regions]
+
+    membership = get_membership(
+        cell_field_counts,
+        points_in_regions,
+        active_regions,
+        membership_iter,
+        fov_ratio,
+        method=membership_method,
+        rng=rng,
+    )
+    return membership, regions, points_in_regions
+
+
+def _photometric_error(df: DataFrame, error_cols: list[str]) -> float:
+    """Median combined photometric error of the two bands."""
+    return float(np.median((df[error_cols[0]] ** 2 + df[error_cols[1]] ** 2) ** 0.5))
+
+
+def _plot_reddening_step(
+    df_cluster: DataFrame,
+    band_cols: tuple[str, str],
+    coord_cols: tuple[str, str],
+    center: tuple[float, float],
+    ebv: NDArray,
+) -> None:
+    """Legacy interactive plots of the reddening step (``plot_dred=True``)."""
+    _, ax = plt.subplots(layout="constrained")
+    utplot.plot_cmd(df_cluster[band_cols[0]], df_cluster[band_cols[1]], ax)
+    utplot.plot_reddening_map(
+        df_cluster[coord_cols[0]], df_cluster[coord_cols[1]], center[0], center[1], ebv
+    )
+    plt.draw()
+    plt.pause(1.0)
+
+
 def compute_statistical_membership(
     df_cluster: DataFrame,
     df_field: DataFrame,
@@ -340,6 +494,8 @@ def compute_statistical_membership(
     membership_method: str = "analytical",
     max_iter: int = 20,
     rng: np.random.Generator | int | None = None,
+    progress_callback: ProgressCallback | None = None,
+    should_stop: StopCallback | None = None,
 ) -> DataFrame:
     """Compute the statistical membership of stars in a cluster field.
 
@@ -400,10 +556,12 @@ def compute_statistical_membership(
         polygon vertices (or the polygon) in the rotated (abscissa, ordinate) CMD plane.
         If None, an interactive selection window is opened. Default is None.
     plot_dred : bool, optional
-        If True, plot the differential reddening correction results.
+        Deprecated, use ``progress_callback``. If True, plot the differential
+        reddening correction results.
         Default is False.
     plot_voronoi : bool, optional
-        If True, plot the Voronoi grid used for the membership calculation.
+        Deprecated, use ``progress_callback``. If True, plot the Voronoi grid used
+        for the membership calculation.
         Default is False.
     which_voronoi : {"dilation", "wkmeans"}, optional
         Type of Voronoi grid to use: ``"dilation"`` (Lloyd-relaxed CVT, optionally
@@ -421,12 +579,24 @@ def compute_statistical_membership(
     rng : numpy.random.Generator, int or None, optional
         Random generator (or seed) of the ``"montecarlo"`` membership. Pass an integer
         for reproducible results. Default is None.
+    progress_callback : callable or None, optional
+        Called with a :class:`ProgressReport` after the reddening correction of every
+        iteration, after every spatial group and at the end of every iteration.
+        Default is None.
+    should_stop : callable or None, optional
+        Called before every iteration and group; if it returns True the computation
+        stops with :class:`PipelineCancelled`. Default is None.
 
     Returns
     -------
     DataFrame
         Copy of ``df_cluster`` with the columns ``membership``, ``delta_ebv`` and the
         differential-reddening corrected magnitudes (``<band>_drcorr``) added.
+
+    Raises
+    ------
+    PipelineCancelled
+        If ``should_stop`` returns True.
     """
     rng = np.random.default_rng(rng)
 
@@ -471,20 +641,24 @@ def compute_statistical_membership(
     df_cluster["delta_ebv"] = 0.0
     df_cluster["membership"] = 1.0
 
+    if plot_dred or plot_voronoi:
+        warnings.warn(
+            "plot_dred and plot_voronoi are deprecated; use progress_callback to receive "
+            "the intermediate results and plot them.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
+    n_groups = len(groups)
     it = 0
     it_stop = None
     while True:
+        _check_stop(should_stop)
         logger.info(f"ITERATION {it + 1}")
 
-        # reddening differential correction
+        # reddening differential correction (no correction threshold at the first iteration)
         logger.info("Compute differential reddening..")
-        if it == 0:
-            logger.info("First iteration, correction threshold skipped")
-            calc_correction_threshold = False
-        else:
-            logger.info("Do calculation of the correction threshold")
-            calc_correction_threshold = True
-
+        calc_correction_threshold = it > 0
         b1_corr, b2_corr, EBV, poli = compute_differential_reddening(
             df_cluster,
             params=dr_params,
@@ -500,117 +674,61 @@ def compute_statistical_membership(
         df_cluster["delta_ebv"] += EBV
 
         if plot_dred:
-            # plot new cmd
-            _, ax = plt.subplots(layout="constrained")
-
-            utplot.plot_cmd(
-                df_cluster[dr_band1_corr],
-                df_cluster[dr_band2_corr],
-                ax,
-            )
-            # ax.set(xlim=(0.5, 3.5), ylim=(26.5, 14))
-
-            # plot reddening map
-            _ = utplot.plot_reddening_map(
-                df_cluster[racol],
-                df_cluster[deccol],
-                ra_center,
-                dec_center,
+            _plot_reddening_step(
+                df_cluster,
+                (dr_band1_corr, dr_band2_corr),
+                (racol, deccol),
+                (ra_center, dec_center),
                 EBV,
             )
-            # plt.show(block=False)
-            plt.draw()
-            plt.pause(1.0)
 
         logger.info("...differential reddening completed")
         logger.info(
             f"EBV stat (mean, min, max): {np.median(EBV):.6f}, {EBV.min():.6f}, {EBV.max():.6f}"
         )
-
         logger.info(
             f"Number of stars with null ebv: {np.sum(EBV == 0.0) / EBV.shape[0] * 100:.2f}%"
             f" ({np.sum(EBV == 0.0)} over {EBV.shape[0]})"
         )
-        photometric_error = float(
-            np.median(
-                (
-                    df_cluster[target_mag_col_error[0]] ** 2
-                    + df_cluster[target_mag_col_error[1]] ** 2
-                )
-                ** 0.5
-            )
-        )
+        photometric_error = _photometric_error(df_cluster, target_mag_col_error)
         logger.info(f"Mean photometric error: {photometric_error:.6f}")
+        _notify(
+            progress_callback,
+            ProgressReport(
+                stage="reddening",
+                iteration=it + 1,
+                max_iter=max_iter,
+                n_groups=n_groups,
+                message=f"Iteration {it + 1}: differential reddening corrected",
+                delta_ebv=np.asarray(EBV).copy(),
+            ),
+        )
 
         logger.info("Start decontamination process..")
         for i, (group, fovr) in enumerate(zip(groups, fov_ratio)):
-            # updating the membership of the groups
-            group.loc[:, "membership"] = df_cluster.loc[group.index, "membership"]
-            group.loc[:, dr_band1_corr] = df_cluster.loc[group.index, dr_band1_corr]
-            group.loc[:, dr_band2_corr] = df_cluster.loc[group.index, dr_band2_corr]
-
+            _check_stop(should_stop)
             logger.info(f"\t#### GROUP N.{i + 1} ####")
 
-            # Voronoi grid creation
-            xg = group[dr_band1_corr].values - group[dr_band2_corr].values
-            yg = group[dr_band1_corr].values
-            cluster_pts = np.column_stack((xg, yg))
+            b1 = df_cluster.loc[group.index, dr_band1_corr].to_numpy()
+            b2 = df_cluster.loc[group.index, dr_band2_corr].to_numpy()
+            cluster_pts = np.column_stack((b1 - b2, b1))
 
-            # dilate regions to have at least n stars in each cell
-            if do_dilation:
-                if min_star_per_cell > group.shape[0]:
-                    logger.info(
-                        f"\tNot enough stars in this region "
-                        f"({group.shape[0]}, requested {min_star_per_cell})"
-                    )
-                    dilate = False
-                else:
-                    dilate = True
-            else:
-                dilate = False
-
-            cvt_grid = cvtGrid(
+            membership, regions, points_in_regions = _decontaminate_group(
                 cluster_pts,
-                iter=1,
-                dilate=dilate,
-                which=which_voronoi,
-                target_median=min_star_per_cell,
+                field_pts,
+                fovr,
+                min_star_per_cell,
+                which_voronoi,
+                do_dilation,
+                membership_iter,
+                membership_method,
+                rng,
             )
-
-            regions = (
-                cvt_grid.dilated_grid
-                if (dilate and cvt_grid.dilated_grid is not None)
-                else cvt_grid.grid
-            )
-            cluster_ids = group.index.values
-
-            # count field stars in cells
-            cell_field_counts = get_regions_count(regions, field_pts)
-            points_in_regions = get_pts_in_regions(regions, cluster_pts)
 
             if plot_voronoi:
-                _ = utplot.plot_cmd_and_vorgrid(
-                    group[dr_band1_corr].values,
-                    group[dr_band2_corr].values,
-                    regions,
-                    points_in_regions,
-                )
-                # plt.show(block=False)
+                utplot.plot_cmd_and_vorgrid(b1, b2, regions, points_in_regions)
                 plt.draw()
                 plt.pause(1.0)
-
-            active_regions = [el[0] for el in points_in_regions]
-
-            # add membership
-            membership = get_membership(
-                cell_field_counts,
-                points_in_regions,
-                active_regions,
-                membership_iter,
-                fovr,
-                method=membership_method,
-                rng=rng,
-            )
 
             if len(membership) > 0:
                 logger.info(
@@ -619,19 +737,45 @@ def compute_statistical_membership(
                     f" {membership[:, 1].min():.4f},"
                     f" {membership[:, 1].max():.4f})\n\n"
                 )
-
+                cluster_ids = group.index.values
                 df_cluster.loc[cluster_ids[membership[:, 0].astype(int)], "membership"] = (
                     membership[:, 1]
                 )
 
-        if it == it_stop or it + 1 >= max_iter:
-            break
+            _notify(
+                progress_callback,
+                ProgressReport(
+                    stage="group",
+                    iteration=it + 1,
+                    max_iter=max_iter,
+                    n_groups=n_groups,
+                    group=i + 1,
+                    message=f"Iteration {it + 1}: group {i + 1}/{n_groups} decontaminated",
+                    regions=regions,
+                ),
+            )
 
-        if abs(float(np.median(EBV))) < abs(photometric_error) and it > 0:
+        last_iteration = it == it_stop or it + 1 >= max_iter
+        if not last_iteration and abs(float(np.median(EBV))) < abs(photometric_error) and it > 0:
             logger.info("Differential reddening converged, stopping iterations.")
             logger.info("Next iteration will be the last one.")
             it_stop = it + 1
 
+        _notify(
+            progress_callback,
+            ProgressReport(
+                stage="iteration",
+                iteration=it + 1,
+                max_iter=max_iter,
+                n_groups=n_groups,
+                message=f"Iteration {it + 1} completed",
+                membership=df_cluster["membership"].to_numpy().copy(),
+                converged=it_stop is not None,
+            ),
+        )
+
+        if last_iteration:
+            break
         it += 1
 
     return df_cluster

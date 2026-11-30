@@ -14,11 +14,19 @@ from .dr_correction import (
     rotate_cmd,
     unrotate_cmd,
 )
-from .membership import compute_statistical_membership, get_membership, spatial_groupby
+from .membership import (
+    PipelineCancelled,
+    ProgressReport,
+    compute_statistical_membership,
+    get_membership,
+    spatial_groupby,
+)
 from .region_tools import get_pts_in_regions, get_regions_count
 
 __all__ = [
     "compute_statistical_membership",
+    "ProgressReport",
+    "PipelineCancelled",
     "spatial_groupby",
     "get_membership",
     "compute_differential_reddening",
