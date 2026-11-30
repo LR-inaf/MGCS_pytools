@@ -197,17 +197,30 @@ def test_main_window_session_cycle(qtbot, tmp_path: Path, hst_catalog: Path, set
     window.close()
 
 
-def test_help_documentation(monkeypatch, qtbot) -> None:
+def test_help_documentation(monkeypatch, qtbot, tmp_path: Path) -> None:
     opened = []
 
     def fake_open(url) -> bool:
         opened.append(url)
         return True
 
+    index = tmp_path / "index.html"
+    index.write_text("docs")
     monkeypatch.setattr(gui_help.QDesktopServices, "openUrl", fake_open)
-    monkeypatch.setattr(gui_help, "get_docs_path", lambda: Path("/docs/index.html"))
+    monkeypatch.setattr(gui_help, "get_docs_path", lambda: index)
+
+    # parameter anchors live in the parameter reference page, if it is installed
     assert gui_help.open_documentation(anchor="param-roi")
-    assert opened[0].fragment() == "param-roi"
+    assert opened[-1].toLocalFile() == str(index).replace("\\", "/")
+    assert opened[-1].fragment() == ""
+    reference = tmp_path / "gui" / "parameter_reference.html"
+    reference.parent.mkdir()
+    reference.write_text("reference")
+    assert gui_help.open_documentation(anchor="param-roi")
+    assert opened[-1].toLocalFile().endswith("gui/parameter_reference.html")
+    assert opened[-1].fragment() == "param-roi"
+    assert gui_help.documentation_page("gui-run") == "gui/run.html"
+    assert gui_help.documentation_page("unknown") == "index.html"
 
     monkeypatch.setattr(gui_help, "get_docs_path", lambda: None)
     monkeypatch.setattr(gui_help.QMessageBox, "information", lambda *a, **k: None)
