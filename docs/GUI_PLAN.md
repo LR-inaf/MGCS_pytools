@@ -80,18 +80,26 @@ Calcolo in un `QThread` con un worker `QObject`. Il core riceve due callable opz
 
 Ogni fase = uno o più commit atomici (Conventional Commits) e una PR, con i quattro controlli di AGENTS.md verdi.
 
-### Fase 1 — Rete di sicurezza (test di regressione)
+### Fase 1 — Rete di sicurezza (test di regressione) ✅
 - Script `tests/data/make_golden.py` che esegue l'attuale `compute_statistical_membership` su 3 dataset sintetici con seed fisso (metodo `analytical`, `montecarlo`, griglia `wkmeans`) e salva `membership`, `delta_ebv`, magnitudini corrette.
 - `tests/test_golden_membership.py`: confronto **esatto** (`allclose`, tolleranza numerica) per i casi deterministici; confronto **statistico** per `montecarlo` (il flusso casuale cambierà quando si introduce `rng`).
 - Script di benchmark (`benchmarks/bench_membership.py`) per misurare le ottimizzazioni.
 - **Validazione su dati reali (NGC 6749)**: script `validation/ngc6749.py` che esegue la pipeline sui cataloghi di `test_catalogs/` con i parametri del paper e confronta i numeri chiave (membri, distribuzione di membership, ΔE(B−V)) con quelli pubblicati, più il confronto con i membri da moti propri Gaia+HST. Non gira in CI (cataloghi non versionati): test marcato `validation`, eseguito localmente prima di ogni PR che tocca il core.
 
-### Fase 2 — Adattamento del core
+### Fase 2 — Adattamento del core ✅ (2a–2f)
+Stato: completata su `feat/gui`, un commit per punto, tutti i controlli verdi.
+- 2c `rotate_cmd` / `unrotate_cmd` / `fit_fiducial_line`: risultati identici.
+- 2a + 2e: `rng` esplicito, Monte Carlo vettoriale, filtro Voronoi vettoriale. NGC 6749 passa da 40 s a 12 s.
+- 2b: `progress_callback` / `should_stop` / `PipelineCancelled`.
+- 2d: `PhotometricConfig`; nuovi default 0.6 / Monte Carlo / 100; `dr_params` non più modificato.
+- 2f: frame `sky` / `tangent` / `detector` con aree vere in arcsec².
+- **Osservazione emersa nella 2f**: un solo spostamento di stella tra anelli (1 su 2700) cambia la classificazione del 3 % delle stelle, mentre le statistiche globali restano invariate. La griglia di Voronoi + dilatazione è molto sensibile alle piccole perturbazioni. Possibile miglioramento futuro: mediare la membership su più realizzazioni della griglia, ad esempio con un piccolo jitter dei punti.
+
 - **2a. Riproducibilità**: parametro `rng: np.random.Generator | int | None` propagato a `get_membership` (montecarlo).
 - **2b. Avanzamento e cancellazione**: `progress_callback`, `should_stop`, dataclass `IterationReport` (iterazione, gruppo, statistiche E(B−V) e membership, array intermedi). `plot_dred` / `plot_voronoi` diventano deprecati (warning) e reimplementati via callback.
 - **2c. Rotazione CMD**: estrarre `rotate_cmd` / `unrotate_cmd` da `compute_differential_reddening` come funzioni pure e testate; il fit della linea fiduciale esposto separatamente per i grafici.
 - **2d. Configurazione**: `PhotometricConfig` + `DRParams` con metadati, `validate()` (errori per campo), `to_dict` / `from_dict` / JSON. `dr_params` non viene più modificato in-place.
-  - Validazioni "scientifiche" oltre a quelle di tipo e range. Esempio emerso dai test sintetici: con `ord_step` troppo grande rispetto all'estensione in ordinata della ROI la linea fiduciale ha solo 2 bin, diventa una retta, e il recupero del reddening crolla (correlazione con il valore iniettato 0.16 invece di 0.89). La GUI deve avvisare quando i bin sono meno di ~4.
+  - Validazioni "scientifiche" oltre a quelle di tipo e range. Esempio emerso dai test sintetici: con `ord_step` troppo grande rispetto all'estensione in ordinata della ROI la linea fiduciale ha solo 2 bin, diventa una retta, e il recupero del reddening crolla (correlazione con il valore iniettato 0.16 invece di 0.89). La GUI deve avvisare quando i bin sono meno di 3 (implementato in `PhotometricConfig.validate`).
 - **2e. Ottimizzazioni** (ognuna con benchmark + test golden): vettorizzazione del metodo montecarlo (doppio ciclo Python `iter × celle`), profilazione di `_dilate_grid` e del Lloyd CVT, riuso degli `STRtree`.
 - **2f. Sistemi di coordinate**: nuovo `CoordinateFrame` in config (`sky` in gradi, `tangent` con unità, `detector` con scala in arcsec/pix). Tutte le aree (sotto-FoV, FoV del campo parallelo, densità) vengono calcolate in **arcsec² veri** su un piano tangente comune: per `sky` proiezione gnomonica attorno al centro (risolve il fattore cos(δ) mancante), per `detector` moltiplicazione per la scala al quadrato. `parallel_fov` accetta un'unità esplicita.
   - Oggi la densità del campo usa un cerchio di raggio pari alla separazione massima dal centro: per un campo quadrato (ACS/WFC) l'area è sovrastimata di ~π/2. Proposta: densità = N_campo / area_campo_parallelo (o area dell'inviluppo convesso).
@@ -257,6 +265,13 @@ Set alternativo opzionale **"Fitzpatrick 99 (Schlafly & Finkbeiner 2011)"**, da 
 - La versione è duplicata in `pyproject.toml`, `__init__.py` e `docs/source/conf.py`: piccolo task opzionale per leggerla da `importlib.metadata`.
 
 ## 7. Domande aperte
+
+**Secondo giro (dopo la Fase 2):**
+1. **Densità del campo**: oggi è N / (π r_max²), cioè il cerchio che circoscrive il campo parallelo; per un campo quadrato l'area è sovrastimata di ~π/2. Passiamo a N / `parallel_fov`? Cambierebbe solo il numero e la dimensione degli anelli, non il riscalamento delle stelle di campo.
+2. **Punti della sezione 2g**: (a) il primo vicino viene scartato anche per le stelle che non sono di riferimento; (b) una stella sul bordo tra due celle viene contata in entrambe. Li correggiamo?
+3. **Instabilità della griglia**: vale la pena esplorare la media su più realizzazioni della griglia, anche in una fase successiva?
+
+**Primo giro:**
 
 _(Le domande del primo giro sono state risolte: vedi tabella in sezione 1.)_
 
