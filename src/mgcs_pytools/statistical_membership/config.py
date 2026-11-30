@@ -231,6 +231,23 @@ class ReddeningParams:
         minimum=1e-3,
         anchor="param-ord-step",
     )
+    threshold_mode: str = param(
+        "per_star",
+        label="Correction threshold",
+        help="From the second iteration only significant corrections are applied. "
+        "'per_star': correction larger than N sigma of its own uncertainty (scatter of the "
+        "reference neighbors); 'global': larger than N times the spread of all corrections "
+        "(original algorithm of the published NGC 6749 run).",
+        choices=("per_star", "global"),
+        anchor="param-threshold",
+    )
+    threshold_sigma: float = param(
+        2.0,
+        label="Threshold (sigma)",
+        help="Significance N of the correction threshold.",
+        minimum=0.0,
+        anchor="param-threshold",
+    )
     roi: list[tuple[float, float]] | None = param(
         None,
         label="Region of interest",
@@ -248,6 +265,8 @@ class ReddeningParams:
             "TO_color": self.to_color,
             "nref": self.nref,
             "ord_step": self.ord_step,
+            "threshold_mode": self.threshold_mode,
+            "threshold_sigma": self.threshold_sigma,
         }
 
 

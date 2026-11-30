@@ -361,6 +361,61 @@ def fit_fiducial_line(ordinate: NDArray, abscissa: NDArray, ord_step: float) -> 
     )
 
 
+THRESHOLD_MODES = ("per_star", "global")
+
+
+def _median_standard_error(values: NDArray, medians: NDArray) -> NDArray:
+    """Standard error of the median of each row of ``values`` (NaN entries are ignored).
+
+    The scatter is estimated with the median absolute deviation (MAD x 1.4826) and the
+    standard error of the median is ``sqrt(pi / 2) * sigma / sqrt(n)``.
+    """
+    n_valid = np.sum(~np.isnan(values), axis=1)
+    mad = np.nanmedian(np.abs(values - medians[:, None]), axis=1)
+    sigma = 1.4826 * mad
+    return np.sqrt(np.pi / 2) * sigma / np.sqrt(np.maximum(n_valid, 1))
+
+
+def _significant_corrections(
+    estimate: NDArray, sigma: NDArray, mode: str, n_sigma: float
+) -> NDArray:
+    """Mask of the corrections that are applied after the first iteration.
+
+    Parameters
+    ----------
+    estimate : NDArray
+        Estimated reddening correction of each star.
+    sigma : NDArray
+        Uncertainty of each estimate.
+    mode : {"per_star", "global"}
+        ``"per_star"``: apply the corrections larger than ``n_sigma`` times their own
+        uncertainty (photometric-noise filter). ``"global"``: apply the corrections larger
+        than ``n_sigma`` times the standard deviation of all the corrections (original
+        algorithm, used for the published NGC 6749 run).
+    n_sigma : float
+        Threshold in units of sigma.
+
+    Returns
+    -------
+    NDArray
+        Boolean mask.
+
+    Raises
+    ------
+    ValueError
+        If ``mode`` is unknown.
+    """
+    if mode == "global":
+        threshold = n_sigma * np.std(estimate)
+        logger.info(f"correction threshold at: {threshold:.3f}")
+        return np.abs(estimate) > threshold
+    if mode == "per_star":
+        significant = np.abs(estimate) > n_sigma * sigma
+        logger.info(f"significant corrections: {significant.mean() * 100:.1f}% of the stars")
+        return significant
+    raise ValueError(f"Unknown threshold_mode {mode!r}; use one of {THRESHOLD_MODES}.")
+
+
 @dataclass(frozen=True)
 class DifferentialReddeningResult:
     """Detailed output of :func:`differential_reddening`.
@@ -374,6 +429,9 @@ class DifferentialReddeningResult:
         threshold kept the star unchanged).
     delta_ebv_estimated : NDArray
         Differential reddening estimated for each star before the correction threshold.
+    delta_ebv_sigma : NDArray
+        Uncertainty of ``delta_ebv_estimated``: standard error of the median offset of the
+        nearest reference stars.
     roi : shapely.Polygon
         Region of interest used to select the reference main-sequence stars.
     fiducial : FiducialLine
@@ -386,6 +444,7 @@ class DifferentialReddeningResult:
     band2: NDArray
     delta_ebv: NDArray
     delta_ebv_estimated: NDArray
+    delta_ebv_sigma: NDArray
     roi: Polygon
     fiducial: FiducialLine
     n_reference: int
@@ -444,10 +503,11 @@ def differential_reddening(
     """Compute the differential reddening correction for a cluster (detailed result).
 
     Each star is corrected by the median offset from the fiducial line of its nearest
-    reference stars. With ``calc_correction_threshold``, only stars whose estimated
-    correction exceeds twice the standard deviation of all the corrections are updated:
-    after the first iteration most residual corrections are compatible with photometric
-    noise, and this threshold avoids "correcting" the noise.
+    reference stars. With ``calc_correction_threshold``, only significant corrections are
+    applied, so that photometric noise is not "corrected": by default (``threshold_mode``
+    ``"per_star"``) those larger than ``threshold_sigma`` (2) times their own uncertainty,
+    estimated from the scatter of the neighbors; with ``"global"`` those larger than
+    ``threshold_sigma`` times the standard deviation of all the corrections.
 
     Parameters
     ----------
@@ -462,7 +522,9 @@ def differential_reddening(
         R_V = 3.1 to obtain A(lambda)/E(B-V)),
         ``TO_mag`` and ``TO_color`` (main-sequence turn-off magnitude and colour).
         Optional keys: ``n_reference_stars`` (alias ``nref``, number of nearest reference
-        stars, default 50) and ``ord_step`` (bin size along the ordinate, default 0.1).
+        stars, default 50), ``ord_step`` (bin size along the ordinate, default 0.1),
+        ``threshold_mode`` (``"per_star"`` or ``"global"``, default ``"per_star"``) and
+        ``threshold_sigma`` (default 2).
     member_threshold : float, optional
         Membership probability threshold to select reference stars. Default is 0.9.
     calc_correction_threshold : bool, optional
@@ -599,6 +661,7 @@ def differential_reddening(
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", category=RuntimeWarning)
         median_delta_abs = np.nanmedian(clipped, axis=1)
+        sigma_delta_abs = _median_standard_error(clipped, median_delta_abs)
 
     ########## STEP 8: compute new magnitudes ##############
     # abscissa = abscissa - median_delta_abs
@@ -609,10 +672,16 @@ def differential_reddening(
     ########## STEP 9: evaluation of the differential reddening ##############
     # reddening estimated for every star, before the correction threshold
     delta_ebv_raw = ((band1_ini - band1_eval) - (band2_ini - band2_eval)) / (rband1 - rband2)
+    # uncertainty of the estimate: standard error of the median offset of the neighbors
+    delta_ebv_sigma = sigma_delta_abs / np.hypot(rband1, rband1 - rband2)
     if calc_correction_threshold:
-        corr_threshold = 2 * np.std(delta_ebv_raw)
-        logger.info(f"correction threshold at: {corr_threshold:.3f}")
-        apply = np.logical_and(np.abs(delta_ebv_raw) > corr_threshold, delta_E_B_V_init != 0)
+        significant = _significant_corrections(
+            delta_ebv_raw,
+            delta_ebv_sigma,
+            mode=params.get("threshold_mode", "per_star"),
+            n_sigma=float(params.get("threshold_sigma", 2.0)),
+        )
+        apply = np.logical_and(significant, delta_E_B_V_init != 0)
         band1 = np.where(apply, band1_eval, band1)
         band2 = np.where(apply, band2_eval, band2)
     else:
@@ -630,6 +699,7 @@ def differential_reddening(
         band2=band2,
         delta_ebv=delta_E_B_V,
         delta_ebv_estimated=delta_ebv_raw,
+        delta_ebv_sigma=delta_ebv_sigma,
         roi=poli,
         fiducial=fiducial,
         n_reference=len(ms_ord),

@@ -144,6 +144,12 @@ def main() -> None:
         action="store_true",
         help="use the cluster center 19:05:15.36 +01:53:59.9 instead of the footprint center",
     )
+    parser.add_argument(
+        "--threshold-mode",
+        default="per_star",
+        choices=["per_star", "global"],
+        help="correction threshold ('global' = original algorithm of the published run)",
+    )
     parser.add_argument("--max-iter", type=int, default=20, help="maximum pipeline iterations")
     # 1000 in the published run, whose field density used the circle circumscribing the
     # parallel field (area overestimated by pi/2): 1570 gives the same regions (7 groups)
@@ -173,7 +179,7 @@ def main() -> None:
     result = compute_statistical_membership(
         df_cluster=df_cluster,
         df_field=df_field,
-        dr_params=dict(DR_PARAMS),
+        dr_params={**DR_PARAMS, "threshold_mode": args.threshold_mode},
         roi=ROI,
         membership_method=args.method,
         membership_iter=args.iter,
@@ -198,6 +204,7 @@ def main() -> None:
         "minstars": args.minstars,
         "grid_realizations": args.grids,
         "literature_center": args.literature_center,
+        "threshold_mode": args.threshold_mode,
         "pipeline_iterations": recorder.iterations,
         "spatial_groups": recorder.n_groups,
         "runtime_s": round(elapsed, 1),
@@ -210,6 +217,7 @@ def main() -> None:
     tag = (
         f"{args.method}_seed{args.seed}_side{args.parallel_side:g}_min{args.minstars}_grids{args.grids}"
         + ("_litcenter" if args.literature_center else "")
+        + f"_{args.threshold_mode}"
     )
     result.to_csv(OUTPUT_DIR / f"ngc6749_phot_{tag}.csv", index=False)
     (OUTPUT_DIR / f"ngc6749_summary_{tag}.json").write_text(json.dumps(summary, indent=2))

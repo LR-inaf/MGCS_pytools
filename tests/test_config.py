@@ -149,3 +149,14 @@ def test_recommended_config_for_the_gui() -> None:
     # library defaults are untouched
     assert PhotometricConfig().grid_realizations == 1
     assert PhotometricConfig().membership_method == "montecarlo"
+
+
+def test_threshold_settings_reach_dr_params() -> None:
+    config = _valid_config()
+    assert config.reddening.threshold_mode == "per_star"
+    config.reddening.threshold_mode = "global"
+    config.reddening.threshold_sigma = 3.0
+    dr = config.pipeline_kwargs()["dr_params"]
+    assert dr["threshold_mode"] == "global" and dr["threshold_sigma"] == 3.0
+    config.reddening.threshold_mode = "median"
+    assert "reddening.threshold_mode" in {i.field for i in config.validate()}

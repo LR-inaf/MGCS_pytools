@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 from shapely import Polygon
 
 from mgcs_pytools.statistical_membership.dr_correction import (
@@ -171,3 +172,28 @@ def test_nearest_reference_stars_excludes_only_the_star_itself():
     assert as_rows[1] == [0, 2]
     # reference star 0 skips itself
     assert as_rows[0] == [2, 3]
+
+
+def test_median_standard_error_scales_with_scatter_and_n():
+    from mgcs_pytools.statistical_membership.dr_correction import _median_standard_error
+
+    rng = np.random.default_rng(0)
+    values = rng.normal(0.0, 0.1, (2000, 25))
+    values[:, 20:] = np.nan  # 20 valid neighbors per star
+    se = _median_standard_error(values, np.nanmedian(values, axis=1))
+    expected = np.sqrt(np.pi / 2) * 0.1 / np.sqrt(20)
+    assert np.median(se) == pytest.approx(expected, rel=0.1)
+
+
+def test_significant_corrections_modes():
+    from mgcs_pytools.statistical_membership.dr_correction import _significant_corrections
+
+    estimate = np.array([0.05, 0.05, 0.001, -0.2])
+    sigma = np.array([0.01, 0.04, 0.0001, 0.2])
+    per_star = _significant_corrections(estimate, sigma, mode="per_star", n_sigma=2.0)
+    # significance 5, 1.25, 10, 1
+    assert per_star.tolist() == [True, False, True, False]
+    glob = _significant_corrections(estimate, sigma, mode="global", n_sigma=1.0)
+    assert glob.tolist() == [False, False, False, True]
+    with pytest.raises(ValueError, match="threshold_mode"):
+        _significant_corrections(estimate, sigma, mode="other", n_sigma=2.0)
