@@ -14,7 +14,6 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -34,9 +33,16 @@ from PySide6.QtWidgets import (
 
 from mgcs_pytools import plotting
 from mgcs_pytools.io import write_catalog
-from mgcs_pytools.mcmc.config import PAR_PER_COMP, MixtureConfig, save_chain
+from mgcs_pytools.mcmc.config import (
+    AUTOCORR_FACTOR,
+    PAR_PER_COMP,
+    MixtureConfig,
+    autocorrelation_time,
+    save_chain,
+    summary_to_latex,
+)
 
-from ..appearance import LIGHT_STYLE, MEMBERSHIP_CMAPS, Appearance
+from ..appearance import LIGHT_STYLE, MEMBERSHIP_CMAPS, Appearance, colormap_combo
 from ..script import kinematics_script
 from ..session import Session
 from ..widgets.mpl_canvas import MplCanvas, apply_aspect
@@ -51,6 +57,7 @@ CATALOG_FILTER = (
     "CSV (*.csv);;Tab separated (*.tsv);;FITS (*.fits);;HDF5 (*.h5 *.hdf5);;All files (*)"
 )
 CHAIN_FILTER = "MCMC chains (*.h5);;All files (*)"
+TABLE_FILTER = "LaTeX tabular (*.tex);;CSV (*.csv);;Tab separated (*.tsv)"
 FIGURE_FORMATS = ("png", "pdf", "svg")
 EXPORT_SIZE = (10.0, 9.0)
 
@@ -124,14 +131,34 @@ class McmcResultsPage(QWidget):
         top.addWidget(self.slider, stretch=1)
         top.addWidget(self.spin)
         top.addWidget(self.count)
-        self.status = QLabel()
+        self.membership_cmap = colormap_combo(
+            MEMBERSHIP_CMAPS, self.appearance.membership_cmap if self.appearance else None
+        )
+        self.membership_cmap.setToolTip("Colormap of the membership in the diagram.")
+        self.membership_cmap.currentTextChanged.connect(self._on_cmap)
+        top.addSpacing(12)
+        top.addWidget(QLabel("Membership colors:"))
+        top.addWidget(self.membership_cmap)
+        self.status = QLabel(textFormat=Qt.TextFormat.RichText)
 
         self.table = QTableWidget(0, 5)
         self.table.setHorizontalHeaderLabels(["Component", "Parameter", "Median", "−", "+"])
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.export_table_button = QPushButton("Export table…")
+        self.export_table_button.setToolTip(
+            "Save the parameter table as CSV, TSV or a LaTeX tabular (.tex) for a paper."
+        )
+        self.export_table_button.clicked.connect(self.export_table_dialog)
+        table_page = QWidget()
+        table_layout = QVBoxLayout(table_page)
+        table_layout.addWidget(self.table)
+        table_buttons = QHBoxLayout()
+        table_buttons.addWidget(self.export_table_button)
+        table_buttons.addStretch(1)
+        table_layout.addLayout(table_buttons)
         self.tabs = QTabWidget()
-        self.tabs.addTab(self.table, "Parameters")
+        self.tabs.addTab(table_page, "Parameters")
         self.canvases: dict[str, MplCanvas] = {}
         for name in TABS:
             canvas = MplCanvas()
@@ -139,7 +166,6 @@ class McmcResultsPage(QWidget):
             self.tabs.addTab(canvas, name)
         self.tabs.currentChanged.connect(lambda _: self._draw_current())
 
-        self.only_members = QCheckBox("Only members of the component")
         self.export_catalog_button = QPushButton("Export catalog…")
         self.export_catalog_button.setToolTip(
             "The stars of the fit with one membership column per component (membership_<name>)."
@@ -161,7 +187,6 @@ class McmcResultsPage(QWidget):
         bottom = QHBoxLayout()
         for export_widget in (
             self.export_catalog_button,
-            self.only_members,
             self.export_figures_button,
             self.figure_format,
             self.export_chain_button,
@@ -178,6 +203,7 @@ class McmcResultsPage(QWidget):
 
     def _set_enabled(self, enabled: bool) -> None:
         for widget in (
+            self.export_table_button,
             self.export_catalog_button,
             self.export_figures_button,
             self.export_chain_button,
@@ -255,13 +281,33 @@ class McmcResultsPage(QWidget):
         n = len(self._flat)
         stopped = " (stopped run)" if self._run.stopped else ""
         self.status.setText(
-            f"{n:,} posterior samples from {self._run.chain.shape[0]:,} steps{stopped}."
+            f"{n:,} posterior samples from {self._run.chain.shape[0]:,} steps{stopped}. "
+            + self._convergence_text()
         )
         self._fill_table()
         self._update_count()
         self._set_enabled(True)
         self._drawn.clear()
         self._draw_current()
+
+    def _convergence_text(self) -> str:
+        """Autocorrelation time of the chain after the burn-in, with emcee's advice."""
+        assert self._run is not None
+        tau = autocorrelation_time(self._run.chain, self.burnin.value())
+        if not np.isfinite(tau).any():
+            return ""
+        longest = float(np.nanmax(tau))
+        length = (self._run.chain.shape[0] - self.burnin.value()) / longest
+        text = (
+            f"Autocorrelation time up to {longest:.0f} steps: the chain after the burn-in "
+            f"spans {length:.0f} times it"
+        )
+        if length < AUTOCORR_FACTOR:
+            return (
+                f"<span style='color:#b36b00'>{text} (at least {AUTOCORR_FACTOR} recommended: "
+                "run more steps).</span>"
+            )
+        return text + "."
 
     def memberships(self) -> pd.DataFrame | None:
         """Membership of every star to every component (one column per component)."""
@@ -382,7 +428,7 @@ class McmcResultsPage(QWidget):
         config = self._run.config
         k = max(0, self.component.currentIndex())
         x, y = self._data[:, 0], self._data[:, 1]
-        cmap = self.appearance.membership_cmap if self.appearance else MEMBERSHIP_CMAPS[0]
+        cmap = self.membership_cmap.currentText()
         plotting.plot_vpd_and_mdist_component(
             x, y, self._flat, membership=self._membership[k], ncomp=config.ncomp,
             component_labels=[c.name for c in config.components],
@@ -393,6 +439,10 @@ class McmcResultsPage(QWidget):
 
     def refresh_plots(self) -> None:
         """Redraw after a change of theme or colormap."""
+        if self.appearance is not None:
+            self.membership_cmap.blockSignals(True)
+            self.membership_cmap.setCurrentText(self.appearance.membership_cmap)
+            self.membership_cmap.blockSignals(False)
         self._drawn.clear()
         self._draw_current()
 
@@ -402,9 +452,6 @@ class McmcResultsPage(QWidget):
         memberships = self.memberships()
         assert memberships is not None and self._stars is not None
         df = pd.concat([self._stars, memberships], axis=1)
-        if self.only_members.isChecked():
-            column = memberships.columns[max(0, self.component.currentIndex())]
-            df = df[df[column] > self.threshold()]
         written = write_catalog(df, path, overwrite=True)
         logger.info("Catalog written: %s (%d stars)", written, len(df))
         return written
@@ -431,6 +478,32 @@ class McmcResultsPage(QWidget):
                 written.append(path)
         logger.info("%d files written to %s", len(written), folder)
         return written
+
+    def export_table(self, path: str | Path) -> Path:
+        """Write the parameter table: LaTeX for ``.tex``, TSV for ``.tsv``, CSV otherwise."""
+        summary = self.summary()
+        assert summary is not None
+        path = Path(path)
+        if path.suffix.lower() == ".tex":
+            path.write_text(summary_to_latex(summary), encoding="utf-8")
+        else:
+            summary.to_csv(path, index=False, sep="	" if path.suffix.lower() == ".tsv" else ",")
+        logger.info("Parameter table written: %s", path)
+        return path
+
+    def export_table_dialog(self) -> None:
+        """Ask for a file name and export the parameter table."""
+        path, _ = QFileDialog.getSaveFileName(
+            self, "Export parameter table", "parameters.tex", TABLE_FILTER
+        )
+        if path:
+            self._guarded(lambda: self.export_table(path))
+
+    def _on_cmap(self) -> None:
+        if self.appearance is not None:
+            self.appearance.set_membership_cmap(self.membership_cmap.currentText())
+        else:
+            self.refresh_plots()
 
     def export_chain(self, path: str | Path) -> Path:
         """Save the chain and its configuration (HDF5)."""

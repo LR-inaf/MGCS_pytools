@@ -57,7 +57,7 @@ HEADER_TIPS = {
     "ρ = 0": "Fix the correlation coefficient to 0.",
     "Isotropic": "Use the same dispersion along x and y.",
 }
-SAMPLER_FIELDS = ("nwalkers", "nsteps", "burnin", "thin", "seed")
+SAMPLER_FIELDS = ("nwalkers", "nsteps", "burnin", "thin", "moves", "seed")
 
 
 def component_color(index: int) -> Any:

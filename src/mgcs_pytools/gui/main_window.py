@@ -147,9 +147,11 @@ class MainWindow(QMainWindow):
             index = self.workflows.indexOf(old)
             self.workflows.removeTab(index)
             old.deleteLater()
-        self.workflows.insertTab(1, self.kinematics, "Proper-motion membership")
+        self.workflows.insertTab(1, self.kinematics, "Proper motions")
         self.workflows.setTabToolTip(
-            1, "Gaussian mixture of the vector point diagram: membership to every component."
+            1,
+            "2D analysis of the vector point diagram: Gaussian mixture with any number of "
+            "components, their parameters and the membership of every star to each.",
         )
 
     def go_to_step(self, row: int) -> None:
@@ -175,7 +177,7 @@ class MainWindow(QMainWindow):
         return gui_help.open_documentation(self, STEP_ANCHORS[row])
 
     def _build_log_dock(self) -> None:
-        self.log_panel = LogPanel()
+        self.log_panel = LogPanel(also=("py.warnings",))
         dock = QDockWidget("Log", self)
         dock.setObjectName("log_dock")
         dock.setWidget(self.log_panel)

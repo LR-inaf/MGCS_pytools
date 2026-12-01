@@ -133,6 +133,10 @@ def test_whole_proper_motion_workflow(qtbot, tmp_path: Path, pm_catalog: Path) -
     assert list(memberships.columns) == ["membership_cluster", "membership_field"]
     assert np.allclose(memberships.sum(axis=1), 1.0)
 
+    assert "Autocorrelation time" in results.status.text()
+    latex = results.export_table(tmp_path / "parameters.tex").read_text()
+    assert latex.startswith(r"\begin{tabular}") and "cluster & field" in latex
+    assert len(pd.read_csv(results.export_table(tmp_path / "parameters.csv"))) == 12
     catalog = results.export_catalog(tmp_path / "members.csv")
     assert "membership_cluster" in pd.read_csv(catalog).columns
     files = results.export_figures(tmp_path, "png")
