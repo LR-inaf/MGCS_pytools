@@ -72,8 +72,11 @@ Voronoi grid
    (:ref:`param-grid`), one of them is shown, built on the magnitudes perturbed with their
    errors.
 Reference stars
-   The rotated CMD of the last reddening correction: the stars used as reference (likely
-   members in the region of interest) and their fiducial line.
+   The rotated CMD of the last reddening correction, with the region of interest and the
+   fiducial line. The reference stars (likely members in the region of interest) are
+   shared by the whole field: every star is corrected with its nearest ones on the sky,
+   so the stars of a region rely mostly on the references inside it, shown in orange; the
+   others are faded.
 
 The table lists, for every region, its area, the target stars, the expected field stars,
 the Voronoi cells and the mean membership: regions with few stars or many cells per star
