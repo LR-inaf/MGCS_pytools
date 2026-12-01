@@ -98,14 +98,20 @@ class MplCanvas(QWidget):
         self.aspect_combo.setCurrentIndex(index)
 
     def restyle(self) -> None:
-        """Follow a theme change: the toolbar icons are colored when created."""
+        """Follow a theme change: recolor the toolbar icons for the new palette.
+
+        The toolbar is kept (replacing it left its mouse callbacks connected to a deleted
+        widget); its icons are rebuilt, since matplotlib colors them when they are made.
+        """
         self.figure.set_facecolor(mpl.rcParams["figure.facecolor"])
-        if self.toolbar is None:
+        toolbar = self.toolbar
+        if toolbar is None:
             return
-        old = self.toolbar
-        self.toolbar = NavigationToolbar2QT(self.canvas, self)
-        self.toolbar_row.replaceWidget(old, self.toolbar)
-        old.deleteLater()
+        # matplotlib keeps the actions of the toolitems in _actions and colors icons in _icon
+        actions = getattr(toolbar, "_actions", {})
+        for _, _, image, callback in toolbar.toolitems:
+            if image is not None and callback in actions:
+                actions[callback].setIcon(toolbar._icon(image + ".png"))
 
     def clear(self) -> Figure:
         """Remove every axes and return the empty figure."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Sequence
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtGui import QColor, QTextCharFormat
@@ -49,13 +50,22 @@ class LogPanel(QWidget):
     ----------
     logger_name : str, optional
         Logger to follow. Default is ``"mgcs_pytools"``.
+    also : sequence of str, optional
+        Other loggers to show, e.g. ``"py.warnings"`` for the Python warnings captured
+        with :func:`logging.captureWarnings`. Default is none.
     parent : QWidget or None, optional
         Parent widget.
     """
 
-    def __init__(self, logger_name: str = "mgcs_pytools", parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        logger_name: str = "mgcs_pytools",
+        also: Sequence[str] = (),
+        parent: QWidget | None = None,
+    ) -> None:
         super().__init__(parent)
         self._logger = logging.getLogger(logger_name)
+        self._others = [logging.getLogger(name) for name in also]
         self.handler = QtLogHandler()
         self.handler.bridge.record.connect(self.append)
 
@@ -83,7 +93,8 @@ class LogPanel(QWidget):
         layout.addLayout(bar)
         layout.addWidget(self.text)
 
-        self._logger.addHandler(self.handler)
+        for logger in (self._logger, *self._others):
+            logger.addHandler(self.handler)
         self._set_level("Info")
 
     def _set_level(self, name: str) -> None:
@@ -105,4 +116,5 @@ class LogPanel(QWidget):
 
     def detach(self) -> None:
         """Stop following the logger (call before deleting the panel)."""
-        self._logger.removeHandler(self.handler)
+        for logger in (self._logger, *self._others):
+            logger.removeHandler(self.handler)
