@@ -268,3 +268,14 @@ def test_run_can_be_stopped(qtbot, catalogs) -> None:
     page.stop()
     qtbot.waitUntil(lambda: not page.is_running(), timeout=120_000)
     assert page.status.text() == "Analysis stopped."
+
+
+def test_data_page_warns_about_huge_errors() -> None:
+    from mgcs_pytools.gui.pages.data_page import _error_warnings
+
+    errors = [0.02] * 100 + [10.0] * 20 + [1.5, 3.0]
+    df = pd.DataFrame({"e1": errors, "e2": 0.02})
+    issues = _error_warnings(df, ["e1", "e2"])
+    assert len(issues) == 1 and issues[0].severity == "warning"
+    assert "22 target stars have e1 >= 1 mag (20 equal to 10" in issues[0].message
+    assert "'e1 < 1'" in issues[0].message
