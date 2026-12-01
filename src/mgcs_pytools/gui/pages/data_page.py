@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from dataclasses import fields
 
 import numpy as np
@@ -190,7 +191,7 @@ class DataPage(QWidget):
         issues = self.issues_list()
         errors = [i for i in issues if i.severity == "error"]
         lines = [
-            f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>• {i.message}</span>"
+            f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>• {html.escape(i.message)}</span>"
             for i in issues
         ]
         self.issues.setText(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html
 import logging
 import threading
 from dataclasses import dataclass, field
@@ -26,18 +27,23 @@ from PySide6.QtWidgets import (
 from mgcs_pytools import plotting
 from mgcs_pytools.plotting._figure import cmd_labels
 from mgcs_pytools.statistical_membership.config import PhotometricConfig, ValidationIssue
-from mgcs_pytools.statistical_membership.dr_correction import DifferentialReddeningResult
+from mgcs_pytools.statistical_membership.dr_correction import (
+    R_V,
+    DifferentialReddeningResult,
+    differential_reddening,
+)
 from mgcs_pytools.statistical_membership.membership import (
     GroupGrid,
     ProgressCallback,
     ProgressReport,
     StopCallback,
     compute_statistical_membership,
+    project_catalog,
 )
 
 from ..appearance import MEMBERSHIP_CMAPS, REDDENING_CMAPS, Appearance
 from ..widgets.mpl_canvas import MplCanvas
-from ..workers import FunctionWorker
+from ..workers import FunctionWorker, run_in_background
 from .data_page import robust_cmd_limits
 
 logger = logging.getLogger("mgcs_pytools.gui")
@@ -88,6 +94,31 @@ def run_pipeline(
     )
 
 
+def residual_reddening(
+    result: pd.DataFrame, config: PhotometricConfig
+) -> DifferentialReddeningResult:
+    """Reddening correction that one more iteration would apply to a final result.
+
+    Repeats only the reddening step of the pipeline (no decontamination), on the
+    corrected magnitudes and final memberships of ``result``, with the correction
+    threshold of the iterations after the first.
+    """
+    c = config.columns
+    df = result.reset_index(drop=True)
+    xi, eta = project_catalog(
+        df, c.ra, c.dec, config.coordinate_frame, config.coordinate_scale, config.center
+    )
+    df["_xi"], df["_eta"] = xi, eta
+    params = config.reddening.to_dr_params()
+    params.update(
+        band1=c.target_band1 + "_drcorr", band2=c.target_band2 + "_drcorr", xcol="_xi", ycol="_eta"
+    )
+    return differential_reddening(
+        df, params, member_threshold=config.member_threshold, calc_correction_threshold=True,
+        roi=config.reddening.roi,
+    )  # fmt: skip
+
+
 class RunPage(QWidget):
     """Start and stop the analysis, follow its progress.
 
@@ -110,6 +141,9 @@ class RunPage(QWidget):
         self._corrected: tuple[NDArray, NDArray] | None = None
         self._iteration = 0
         self._convergence: list[tuple[int, float, float]] = []
+        self._residual: DifferentialReddeningResult | None = None
+        self._residual_generation = 0
+        self._residual_workers: set[FunctionWorker] = set()
         self._target: pd.DataFrame | None = None
         self._parallel: pd.DataFrame | None = None
         self._config = PhotometricConfig.recommended()
@@ -205,7 +239,7 @@ class RunPage(QWidget):
         errors = [i for i in issues if i.severity == "error"]
         lines = [
             f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>"
-            f"• {i.message}</span>"
+            f"• {html.escape(i.message)}</span>"
             for i in issues
         ]
         self.issues.setText("<br>".join(lines))
@@ -312,7 +346,12 @@ class RunPage(QWidget):
         if target is None or self._delta_ebv is None:
             return
         fig = self.canvas.clear()
-        (ax_map, ax_add), (ax_cmd, ax_conv) = fig.subplots(2, 2)
+        maps = 3 if self._residual is not None else 2
+        grid = fig.add_gridspec(2, 2 * maps)  # maps on top, CMD and convergence below
+        ax_map = fig.add_subplot(grid[0, 0:2])
+        ax_add = fig.add_subplot(grid[0, 2:4])
+        ax_cmd = fig.add_subplot(grid[1, 0:maps])
+        ax_conv = fig.add_subplot(grid[1, maps:])
         x, y = target[c.columns.ra], target[c.columns.dec]
         ra0, dec0 = c.center if c.center else (None, None)
         cmap = self._cmaps()[1]
@@ -327,6 +366,14 @@ class RunPage(QWidget):
                 frame=c.coordinate_frame, cmap=cmap, colorbar_label=r"added $\Delta$E(B-V) [mag]",
             )  # fmt: skip
             ax_add.set_title(f"Added in iteration {self._iteration}")
+        if self._residual is not None:
+            ax_next = fig.add_subplot(grid[0, 4:6])
+            plotting.plot_reddening_map(
+                x, y, ra0, dec0, delta_E_B_V=self._residual.delta_ebv, ax=ax_next,
+                frame=c.coordinate_frame, cmap=cmap,
+                colorbar_label=r"residual $\Delta$E(B-V) [mag]",
+            )  # fmt: skip
+            ax_next.set_title(f"Would be added in iteration {self._iteration + 1}")
         b1, b2 = self._corrected if self._corrected is not None else (
             target[c.columns.target_band1].to_numpy(), target[c.columns.target_band2].to_numpy()
         )  # fmt: skip
@@ -361,6 +408,16 @@ class RunPage(QWidget):
             return
         iterations, residual, error = np.array(self._convergence).T
         ax.plot(iterations, residual, "o-", label="typical residual correction")
+        if self._residual is not None:
+            r = self._config.reddening
+            color_per_ebv = R_V * (r.rband1 - r.rband2)
+            after = float(np.nanmedian(np.abs(self._residual.delta_ebv_estimated))) * color_per_ebv
+            ax.plot(
+                [iterations[-1] + 1], [after], "o", mfc="none", color="tab:blue",
+                label="after the last iteration",
+            )  # fmt: skip
+            iterations = np.append(iterations, iterations[-1] + 1)
+            residual = np.append(residual, after)
         ax.axhline(error[-1], color="tab:red", ls="--", label="median color error")
         ax.set_xticks(iterations)
         ax.set_ylim(0, max(residual.max(), error.max()) * 1.2)
@@ -373,6 +430,8 @@ class RunPage(QWidget):
         self._membership = None
         self._iteration = 0
         self._convergence = []
+        self._residual = None
+        self._residual_generation += 1  # ignore a residual still being computed
 
     def _cmaps(self) -> tuple[str, str]:
         """Membership and reddening colormaps."""
@@ -388,6 +447,26 @@ class RunPage(QWidget):
         self._worker = None
         self._set_running(False)
 
+    def _start_residual(self, result: pd.DataFrame) -> None:
+        """Compute in the background what one more iteration would add."""
+        self._residual_generation += 1
+        generation = self._residual_generation
+        worker = run_in_background(
+            residual_reddening, result, copy.deepcopy(self._config),
+            on_failed=lambda m: logger.warning("Residual reddening not computed: %s", m),
+        )  # fmt: skip
+        self._residual_workers.add(worker)  # keep it alive until it reports
+        worker.signals.finished.connect(lambda r: self._on_residual(r, generation, worker))
+
+    def _on_residual(
+        self, residual: DifferentialReddeningResult, generation: int, worker: FunctionWorker
+    ) -> None:
+        self._residual_workers.discard(worker)
+        if generation != self._residual_generation or self.is_running():
+            return  # a newer run has started
+        self._residual = residual
+        self._draw_live()
+
     def _on_finished(self, result: pd.DataFrame) -> None:
         seconds = self._elapsed.elapsed() / 1000
         self._finish()
@@ -400,6 +479,7 @@ class RunPage(QWidget):
             f"{self._config.member_threshold:g}.</span>"
         )
         logger.info("Photometric membership completed in %.0f s.", seconds)
+        self._start_residual(result)
         self.result_ready.emit(result)
 
     def _on_failed(self, message: str) -> None:
