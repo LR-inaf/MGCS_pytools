@@ -11,6 +11,7 @@ Color-Magnitude Diagrams
 ------------------------
 .. autofunction:: mgcs_pytools.plotting.plot_cmd
 .. autofunction:: mgcs_pytools.plotting.plot_rotated_cmd
+.. autofunction:: mgcs_pytools.plotting.plot_reddening_correction
 
 Photometric Membership
 ----------------------

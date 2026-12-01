@@ -1,4 +1,5 @@
-"""Main window: workflow steps, menus, sessions and log panel."""
+"""Main window: the two workflows (photometric and proper-motion membership), menus,
+sessions and log panel."""
 
 from __future__ import annotations
 
@@ -19,12 +20,14 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSplitter,
     QStackedWidget,
+    QTabWidget,
 )
 
 from mgcs_pytools.statistical_membership.config import ValidationIssue
 
 from . import help as gui_help
 from .appearance import THEMES, Appearance
+from .kinematics.panel import KinematicsPanel
 from .pages.data_page import DataPage
 from .pages.parameters_page import ParametersPage
 from .pages.results_page import ResultsPage
@@ -100,7 +103,12 @@ class MainWindow(QMainWindow):
         splitter.addWidget(self.steps)
         splitter.addWidget(self.pages)
         splitter.setStretchFactor(1, 1)
-        self.setCentralWidget(splitter)
+        self.workflows = QTabWidget()
+        self.workflows.addTab(splitter, "Photometric membership")
+        self.workflows.setTabToolTip(
+            0, "Statistical decontamination of the CMD with differential reddening correction."
+        )
+        self.setCentralWidget(self.workflows)
 
     def _create_pages(self) -> None:
         """(Re)create the pages of the steps, for a new session."""
@@ -128,6 +136,23 @@ class MainWindow(QMainWindow):
         self.run_page.result_ready.connect(self._on_result)
         self.parameters_page.set_config(self.session.config)
         self.roi_page.set_config(self.session.config)
+        self._create_kinematics()
+
+    def _create_kinematics(self) -> None:
+        """(Re)create the proper-motion workflow tab."""
+        old = getattr(self, "kinematics", None)
+        self.kinematics = KinematicsPanel(self.session, self.appearance)
+        self.kinematics.running_changed.connect(self._on_kinematics_running)
+        if old is not None:
+            index = self.workflows.indexOf(old)
+            self.workflows.removeTab(index)
+            old.deleteLater()
+        self.workflows.insertTab(1, self.kinematics, "Proper motions")
+        self.workflows.setTabToolTip(
+            1,
+            "2D analysis of the vector point diagram: Gaussian mixture with any number of "
+            "components, their parameters and the membership of every star to each.",
+        )
 
     def go_to_step(self, row: int) -> None:
         """Show a step, after passing it the current state of the previous ones."""
@@ -146,11 +171,13 @@ class MainWindow(QMainWindow):
 
     def open_step_help(self) -> bool:
         """Open the user guide page of the current step."""
+        if self.workflows.currentWidget() is self.kinematics:
+            return gui_help.open_documentation(self, self.kinematics.current_anchor())
         row = max(0, self.steps.currentRow())
         return gui_help.open_documentation(self, STEP_ANCHORS[row])
 
     def _build_log_dock(self) -> None:
-        self.log_panel = LogPanel()
+        self.log_panel = LogPanel(also=("py.warnings",))
         dock = QDockWidget("Log", self)
         dock.setObjectName("log_dock")
         dock.setWidget(self.log_panel)
@@ -241,11 +268,12 @@ class MainWindow(QMainWindow):
         config = self.session.config
         self._parse_issues = self.parameters_page.update_config(config)
         self._parse_issues += self.roi_page.update_config(config)
+        self.kinematics.update_session(self.session)
         return self.session
 
     def _busy(self) -> bool:
         """Warn and return True while an analysis is running."""
-        if self.run_page.is_running():
+        if self.run_page.is_running() or self.kinematics.is_running():
             QMessageBox.information(self, "Analysis running", "Stop the running analysis first.")
             return True
         return False
@@ -281,6 +309,7 @@ class MainWindow(QMainWindow):
         self.data_page.load_session(session)
         self.parameters_page.set_config(session.config)
         self.roi_page.set_config(session.config)
+        self.kinematics.load_session(session)
         self._remember_recent(Path(path))
         self._update_title()
         self.statusBar().showMessage(f"Session loaded: {path}", 5000)
@@ -315,6 +344,7 @@ class MainWindow(QMainWindow):
             canvas.restyle()
         for page in (self.data_page, self.roi_page, self.run_page, self.results_page):
             page.refresh_plots()
+        self.kinematics.refresh_plots()
 
     # ------------------------------------------------------------------ run
     def _on_running(self, running: bool) -> None:
@@ -322,6 +352,12 @@ class MainWindow(QMainWindow):
             self._run_session = copy.deepcopy(self.current_session())
             self._run_parallel = self.data_page.parallel.selected()
             self.statusBar().showMessage("Analysis running…")
+        else:
+            self.statusBar().clearMessage()
+
+    def _on_kinematics_running(self, running: bool) -> None:
+        if running:
+            self.statusBar().showMessage("MCMC fit running…")
         else:
             self.statusBar().clearMessage()
 
@@ -362,5 +398,6 @@ class MainWindow(QMainWindow):
         """Store the window geometry and stop the log forwarding."""
         self.settings.setValue("geometry", self.saveGeometry())
         self.run_page.wait()
+        self.kinematics.wait()
         self.log_panel.detach()
         super().closeEvent(event)

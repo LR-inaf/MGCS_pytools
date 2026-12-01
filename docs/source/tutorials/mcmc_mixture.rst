@@ -9,10 +9,10 @@ Gaussians, as in paper II of the Missing Globular Cluster Survey
 have any number of components (see :ref:`method` and `More components`_ below); NGC 6749
 needs two, the cluster and the field.
 
-.. note::
+.. tip::
 
-   The proper-motion analysis is available from Python. A panel of the graphical
-   interface is coming soon.
+   The same analysis runs in the **Proper motions** tab of the
+   :ref:`GUI <gui-vpd-data>`, which also suggests the priors from the data.
 
 Data
 ----

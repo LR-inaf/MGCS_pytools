@@ -62,15 +62,20 @@ GUI_PAGES = {
     "gui-run": "gui/run.html",
     "gui-results": "gui/results.html",
     "gui-parameter-reference": "gui/parameter_reference.html",
+    "gui-vpd-data": "gui/vpd_data.html",
+    "gui-vpd-model": "gui/vpd_model.html",
+    "gui-vpd-run": "gui/vpd_run.html",
+    "gui-vpd-results": "gui/vpd_results.html",
 }
-"""Documentation page of each GUI anchor; ``param-*`` anchors are in the reference."""
+"""Documentation page of each GUI anchor; ``param-*`` and ``mcmc-*`` anchors are in the
+parameter reference."""
 
 
 def documentation_page(anchor: str | None) -> str:
     """Page of the HTML documentation, relative to its root, holding ``anchor``."""
     if anchor is None:
         return "index.html"
-    if anchor.startswith("param-"):
+    if anchor.startswith(("param-", "mcmc-")):
         return GUI_PAGES["gui-parameter-reference"]
     return GUI_PAGES.get(anchor, "index.html")
 

@@ -124,11 +124,6 @@ neighbors, the convergence criterion and the correction threshold; the
 Proper-motion membership
 ------------------------
 
-.. note::
-
-   The proper-motion analysis is available from Python. A panel of the graphical
-   interface is coming soon.
-
 In the vector point diagram (VPD) of the proper motions, every population with a common
 motion forms a clump: the cluster a compact one, the field a broad one, and possibly other
 groups (for example a second cluster, or a field population with a distinct motion). The

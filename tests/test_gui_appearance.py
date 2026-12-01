@@ -81,3 +81,35 @@ def test_canvas_aspect_modes(qtbot) -> None:
     assert (cmd.get_aspect(), sky.get_aspect()) == ("auto", 1.0)
     with pytest.raises(ValueError, match="Unknown aspect"):
         apply_aspect(fig, "square")
+
+
+def test_restyle_keeps_a_working_toolbar(qtbot) -> None:
+    from matplotlib.backend_bases import MouseEvent
+
+    from mgcs_pytools.gui.widgets.mpl_canvas import MplCanvas
+
+    canvas = MplCanvas()
+    qtbot.addWidget(canvas)
+    canvas.figure.subplots().plot([0, 1], [0, 1])
+    toolbar = canvas.toolbar
+    canvas.restyle()
+    assert canvas.toolbar is toolbar  # replacing it left callbacks on a deleted widget
+    event = MouseEvent("motion_notify_event", canvas.canvas, 50, 50)
+    canvas.canvas.callbacks.process(event.name, event)  # no RuntimeError from a dead toolbar
+
+
+def test_log_panel_shows_python_warnings(qtbot) -> None:
+    import logging
+    import warnings
+
+    from mgcs_pytools.gui.widgets.log_panel import LogPanel
+
+    panel = LogPanel(also=("py.warnings",))
+    qtbot.addWidget(panel)
+    logging.captureWarnings(True)
+    try:
+        warnings.warn("duplicated column", UserWarning, stacklevel=1)
+    finally:
+        logging.captureWarnings(False)
+        panel.detach()
+    qtbot.waitUntil(lambda: "duplicated column" in panel.text.toPlainText(), timeout=5000)

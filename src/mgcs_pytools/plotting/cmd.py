@@ -11,7 +11,16 @@ from matplotlib.patches import Polygon as PolygonPatch
 from numpy.typing import ArrayLike
 from shapely import Polygon
 
-from ._figure import as_array, axes_or_new, foreground
+from ._figure import (
+    DEFAULT_BAND1_LABEL,
+    DEFAULT_BAND2_LABEL,
+    as_array,
+    axes_or_new,
+    cmd_labels,
+    foreground,
+    new_figure,
+    root_figure,
+)
 
 
 def plot_cmd(
@@ -123,4 +132,67 @@ def plot_rotated_cmd(
     if not ax.yaxis_inverted():
         ax.invert_yaxis()
     ax.legend(loc="best", markerscale=5)
+    return fig
+
+
+def plot_reddening_correction(
+    band1: ArrayLike,
+    band2: ArrayLike,
+    band1_corrected: ArrayLike,
+    band2_corrected: ArrayLike,
+    blabel: str = DEFAULT_BAND1_LABEL,
+    vlabel: str = DEFAULT_BAND2_LABEL,
+    xlim: tuple[float, float] | None = None,
+    ylim: tuple[float, float] | None = None,
+    axes: tuple[Axes, Axes] | None = None,
+    fig: Figure | None = None,
+    ms: float = 1,
+) -> Figure:
+    """Observed and differential-reddening corrected CMDs side by side.
+
+    Parameters
+    ----------
+    band1, band2 : array-like
+        Observed magnitudes in band 1 and band 2.
+    band1_corrected, band2_corrected : array-like
+        The same magnitudes corrected for differential reddening (e.g. the
+        ``<band>_drcorr`` columns of
+        :func:`~mgcs_pytools.statistical_membership.compute_statistical_membership`).
+    blabel, vlabel : str, optional
+        Labels of band 1 and band 2.
+    xlim, ylim : tuple of float, optional
+        Limits shared by the two panels. Default is None (automatic).
+    axes : tuple of Axes, optional
+        The two axes to draw on (observed, corrected); their limits are shared. Default is
+        None: two new panels in ``fig``.
+    fig : matplotlib.figure.Figure, optional
+        Empty figure for the two panels when ``axes`` is None. Default is None (new figure).
+    ms : float, optional
+        Marker size. Default is 1.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        The figure.
+    """
+    if axes is None:
+        fig = new_figure(fig, figsize=(10, 6))
+        ax_obs, ax_corr = fig.subplots(1, 2, sharex=True, sharey=True)
+    else:
+        ax_obs, ax_corr = axes
+        ax_corr.sharex(ax_obs)
+        ax_corr.sharey(ax_obs)
+        fig = root_figure(ax_obs)
+    labels = cmd_labels(blabel, vlabel)
+    plot_cmd(band1, band2, ax_obs, ms=ms, inverty=False, title="Observed", **labels)
+    plot_cmd(
+        band1_corrected, band2_corrected, ax_corr, ms=ms, inverty=False,
+        title="Corrected for differential reddening", **labels,
+    )  # fmt: skip
+    if xlim is not None:
+        ax_obs.set_xlim(xlim)
+    if ylim is not None:
+        ax_obs.set_ylim(ylim)
+    if not ax_obs.yaxis_inverted():
+        ax_obs.invert_yaxis()  # shared: brighter stars up in both panels
     return fig

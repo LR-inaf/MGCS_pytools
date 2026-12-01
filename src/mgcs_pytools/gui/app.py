@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 
 from . import require_qt
@@ -26,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     from .help import app_icon
     from .main_window import MainWindow
 
+    logging.captureWarnings(True)  # Python warnings go to the Log panel, not the terminal
     args = list(sys.argv if argv is None else argv)
     app = QApplication.instance() or QApplication(args)
     app.setApplicationName("MGCS_pytools")

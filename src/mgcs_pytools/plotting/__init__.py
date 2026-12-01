@@ -13,7 +13,7 @@ Modules
 - :mod:`~mgcs_pytools.plotting.mcmc`: MCMC traces, corner plots and vector point diagrams.
 """
 
-from .cmd import plot_cmd, plot_rotated_cmd
+from .cmd import plot_cmd, plot_reddening_correction, plot_rotated_cmd
 from .mcmc import plot_corner, plot_vpd_and_mdist_component, traceplots, univar_norm_pdf
 from .membership import (
     plot_decontamination_snapshot,
@@ -30,6 +30,7 @@ plot_differential_reddening_map = plot_reddening_map
 __all__ = [
     "plot_cmd",
     "plot_rotated_cmd",
+    "plot_reddening_correction",
     "plot_membership_overview",
     "plot_membership_histogram",
     "plot_decontamination_snapshot",

@@ -52,7 +52,7 @@ Proper-motion membership
 ------------------------
 
 A mixture of Gaussians in the vector point diagram; two components (cluster and field)
-here, but any number can be used. This analysis is not in the GUI yet.
+here, but any number can be used. The GUI does the same in its **Proper motions** tab.
 
 .. code-block:: python
 

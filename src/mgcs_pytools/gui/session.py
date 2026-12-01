@@ -13,6 +13,7 @@ from typing import Any
 import pandas as pd
 
 from mgcs_pytools.io import read_catalog, replace_sentinels, select_rows
+from mgcs_pytools.mcmc.config import MixtureConfig
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
 
 SESSION_SUFFIX = ".mgcs.json"
@@ -71,12 +72,18 @@ class Session:
         True when the parallel field rows come from the target file.
     config : PhotometricConfig
         Pipeline configuration (column mapping included).
+    kinematics : CatalogSource
+        Catalog of the proper-motion (vector point diagram) analysis.
+    mixture : MixtureConfig
+        Gaussian mixture and sampler settings of the proper-motion analysis.
     """
 
     target: CatalogSource = field(default_factory=CatalogSource)
     parallel: CatalogSource = field(default_factory=CatalogSource)
     parallel_same_file: bool = False
     config: PhotometricConfig = field(default_factory=PhotometricConfig.recommended)
+    kinematics: CatalogSource = field(default_factory=CatalogSource)
+    mixture: MixtureConfig = field(default_factory=MixtureConfig)
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-serializable representation."""
@@ -86,6 +93,8 @@ class Session:
             "parallel": asdict(self.parallel),
             "parallel_same_file": self.parallel_same_file,
             "config": self.config.to_dict(),
+            "kinematics": asdict(self.kinematics),
+            "mixture": self.mixture.to_dict(),
         }
 
     @classmethod
@@ -101,11 +110,15 @@ class Session:
         target = _resolve(CatalogSource(**data.get("target", {})), base_dir)
         parallel = _resolve(CatalogSource(**data.get("parallel", {})), base_dir)
         config = PhotometricConfig.from_dict(data["config"]) if "config" in data else None
+        kinematics = _resolve(CatalogSource(**data.get("kinematics", {})), base_dir)
+        mixture = MixtureConfig.from_dict(data["mixture"]) if "mixture" in data else None
         return cls(
             target=target,
             parallel=parallel,
             parallel_same_file=bool(data.get("parallel_same_file", False)),
             config=config or PhotometricConfig.recommended(),
+            kinematics=kinematics,
+            mixture=mixture or MixtureConfig(),
         )
 
     def save(self, path: str | Path) -> Path:

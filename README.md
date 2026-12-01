@@ -142,20 +142,22 @@ fig = mplot.plot_membership_overview(
 
 ## Graphical Interface
 
-A graphical interface runs the photometric membership workflow. Install the optional dependencies and start it with:
+A graphical interface runs both memberships, in two tabs. Install the optional dependencies and start it with:
 
 ```bash
 pip install "mgcs-pytools[gui]"
 mgcs-gui
 ```
 
-The interface guides you through five steps:
+The **Photometric membership** tab guides you through five steps:
 
 1. **Data**: load the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), select their rows and map the columns.
 2. **Parameters**: extinction ratios (with HST filter presets), spatial regions and decontamination settings, each with a tooltip.
 3. **Region of interest**: pick the turn-off on the CMD and draw the reference main-sequence region on the rotated CMD.
 4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.
 5. **Results**: adjust the membership threshold and export the catalog, the figures and an equivalent Python script.
+
+The **Proper motions** tab analyzes the vector point diagram with a mixture of any number of Gaussian components: load the proper motions, define the components (priors suggested from the data), follow the MCMC sampling, then inspect the posterior and export the membership of every star to every component.
 
 Sessions can be saved and reopened (`.mgcs.json`). The *GUI user guide* and the *parameter reference* of the documentation (`mgcs-docs`, or **Help** in the GUI) describe every step and parameter; **F1** opens the page of the current step.
 
