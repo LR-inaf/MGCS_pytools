@@ -98,6 +98,11 @@ class ProgressReport:
     reddening : DifferentialReddeningResult or None
         Details of the reddening correction: rotated CMD, reference stars, fiducial line
         (``"reddening"``).
+    residual : float or None
+        Typical residual color correction of the iteration [mag], compared with
+        ``color_error`` by the convergence criterion (``"iteration"``).
+    color_error : float or None
+        Median color error of the target stars [mag] (``"iteration"``).
     """
 
     stage: str
@@ -115,6 +120,8 @@ class ProgressReport:
     group_index: NDArray | None = None
     spatial_regions: list[Polygon] | None = None
     reddening: DifferentialReddeningResult | None = None
+    residual: float | None = None
+    color_error: float | None = None
 
 
 ProgressCallback = Callable[[ProgressReport], None]
@@ -978,6 +985,8 @@ def compute_statistical_membership(
                 message=f"Iteration {it + 1} completed",
                 membership=df_cluster["membership"].to_numpy().copy(),
                 converged=it_stop is not None,
+                residual=residual,
+                color_error=photometric_error,
             ),
         )
 

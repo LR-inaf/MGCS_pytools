@@ -212,6 +212,8 @@ def test_progress_callback_reports_every_step() -> None:
     in_cells = sum(len(stars) for _, stars in grid.points_in_regions)
     assert in_cells == len(grid.cmd_points)  # every star of the group is in one cell
     assert all(count >= 0 for count in grid.field_counts.values())
+    last = reports[-1]
+    assert last.residual is not None and last.color_error is not None and last.color_error > 0
 
 
 def test_should_stop_cancels_the_pipeline() -> None:
