@@ -20,6 +20,7 @@ from .dr_correction import (
 from .extinction import PRESETS as EXTINCTION_PRESETS
 from .extinction import ExtinctionPreset, find_preset
 from .membership import (
+    GroupGrid,
     PipelineCancelled,
     ProgressReport,
     compute_statistical_membership,
@@ -38,6 +39,7 @@ __all__ = [
     "find_preset",
     "compute_statistical_membership",
     "ProgressReport",
+    "GroupGrid",
     "PipelineCancelled",
     "spatial_groupby",
     "get_membership",

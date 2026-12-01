@@ -200,6 +200,19 @@ def test_progress_callback_reports_every_step() -> None:
     group_ids = [r.group for r in reports if r.stage == "group"][:n_groups]
     assert group_ids == list(range(1, n_groups + 1))
 
+    # internals for the diagnostics: regions, grids and reference stars
+    first = reports[0]
+    assert first.spatial_regions is not None and len(first.spatial_regions) == n_groups
+    assert first.reddening is not None and len(first.reddening.reference_index) > 0
+    assert len(first.reddening.abscissa) == 2700
+    groups = [r for r in reports if r.stage == "group"][:n_groups]
+    assert sum(len(r.group_index) for r in groups if r.group_index is not None) == 2700
+    grid, index = groups[0].grid, groups[0].group_index
+    assert grid is not None and index is not None and len(grid.cmd_points) == len(index)
+    in_cells = sum(len(stars) for _, stars in grid.points_in_regions)
+    assert in_cells == len(grid.cmd_points)  # every star of the group is in one cell
+    assert all(count >= 0 for count in grid.field_counts.values())
+
 
 def test_should_stop_cancels_the_pipeline() -> None:
     from golden_scenarios import SCENARIOS, run_scenario

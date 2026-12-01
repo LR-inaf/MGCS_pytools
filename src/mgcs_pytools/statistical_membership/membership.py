@@ -19,7 +19,7 @@ from shapely import Point, Polygon
 
 from .coordinates import frame_center, to_tangent_arcsec
 from .cvt_grid import cvtGrid
-from .dr_correction import R_V, differential_reddening
+from .dr_correction import R_V, DifferentialReddeningResult, differential_reddening
 from .region_tools import get_pts_in_regions, get_regions_count
 
 logger = logging.getLogger(__name__)
@@ -31,6 +31,30 @@ _ETA_COL = "_eta_arcsec"
 
 class PipelineCancelled(RuntimeError):
     """Raised when ``should_stop`` asks :func:`compute_statistical_membership` to stop."""
+
+
+@dataclass(frozen=True)
+class GroupGrid:
+    """Voronoi grid of the CMD of one spatial group, as used by the decontamination.
+
+    Attributes
+    ----------
+    regions : NDArray
+        Cells of the grid (shapely polygons; merged cells may be multipolygons).
+    points_in_regions : list of tuple
+        ``(cell, star positions)`` pairs: the target stars of the group in each cell.
+    field_counts : dict of int to float
+        Expected number of field stars in each cell (parallel-field count rescaled to
+        the area of the group).
+    cmd_points : NDArray
+        (color, magnitude) of the target stars used to build the grid: the corrected
+        magnitudes, perturbed with their errors when several grids are averaged.
+    """
+
+    regions: NDArray
+    points_in_regions: list[tuple[int, list[int]]]
+    field_counts: dict[int, float]
+    cmd_points: NDArray
 
 
 @dataclass(frozen=True)
@@ -65,6 +89,15 @@ class ProgressReport:
         Voronoi cells used for the current group (``"group"``).
     converged : bool
         True if the convergence criterion has been met (``"iteration"``).
+    grid : GroupGrid or None
+        Grid of the current group (``"group"``; the last one when several are averaged).
+    group_index : NDArray or None
+        DataFrame index of the target stars of the current group (``"group"``).
+    spatial_regions : list of shapely.Polygon or None
+        The concentric regions on the tangent plane, in arcsec (``"reddening"``).
+    reddening : DifferentialReddeningResult or None
+        Details of the reddening correction: rotated CMD, reference stars, fiducial line
+        (``"reddening"``).
     """
 
     stage: str
@@ -78,6 +111,10 @@ class ProgressReport:
     membership: NDArray | None = None
     regions: NDArray | None = None
     converged: bool = False
+    grid: GroupGrid | None = None
+    group_index: NDArray | None = None
+    spatial_regions: list[Polygon] | None = None
+    reddening: DifferentialReddeningResult | None = None
 
 
 ProgressCallback = Callable[[ProgressReport], None]
@@ -431,7 +468,7 @@ def _decontaminate_group(
     membership_method: str,
     max_merge_area_ratio: float | None,
     rng: np.random.Generator,
-) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
+) -> tuple[NDArray, GroupGrid]:
     """Statistical decontamination of one spatial group on its Voronoi CMD grid.
 
     Parameters
@@ -453,10 +490,8 @@ def _decontaminate_group(
     -------
     membership : NDArray
         (K, 2) array of positional star indices (within the group) and memberships.
-    regions : NDArray
-        Voronoi cells used.
-    points_in_regions : list of tuple
-        Target star indices of every cell (see :func:`get_pts_in_regions`).
+    grid : GroupGrid
+        Cells, their target stars and expected field counts.
     """
     dilate = do_dilation and min_star_per_cell <= len(cluster_pts)
     if do_dilation and not dilate:
@@ -489,7 +524,9 @@ def _decontaminate_group(
         method=membership_method,
         rng=rng,
     )
-    return membership, regions, points_in_regions
+    field_counts = {int(cell): count * fov_ratio for cell, count in cell_field_counts}
+    grid = GroupGrid(regions, points_in_regions, field_counts, np.asarray(cluster_pts))
+    return membership, grid
 
 
 def _decontaminate_group_averaged(
@@ -501,7 +538,7 @@ def _decontaminate_group_averaged(
     grid_args: tuple[int, str, bool, int, str, float | None],
     n_realizations: int,
     rng: np.random.Generator,
-) -> tuple[NDArray, NDArray, list[tuple[int, list[int]]]]:
+) -> tuple[NDArray, GroupGrid]:
     """Decontaminate a group, averaging the membership over jittered Voronoi grids.
 
     With ``n_realizations == 1`` the grid is built on the observed CMD positions (original
@@ -532,8 +569,8 @@ def _decontaminate_group_averaged(
     -------
     membership : NDArray
         (K, 2) array of positional star indices (within the group) and memberships.
-    regions, points_in_regions
-        Grid and cell content of the last realization.
+    grid : GroupGrid
+        Grid of the last realization.
     """
     if n_realizations <= 1:
         return _decontaminate_group(
@@ -545,7 +582,7 @@ def _decontaminate_group_averaged(
     for _ in range(n_realizations):
         b1 = band1 + rng.normal(0.0, errors[0])
         b2 = band2 + rng.normal(0.0, errors[1])
-        membership, regions, points_in_regions = _decontaminate_group(
+        membership, grid = _decontaminate_group(
             np.column_stack((b1 - b2, b1)), field_pts, fov_ratio, *grid_args, rng
         )
         if len(membership) > 0:
@@ -554,7 +591,7 @@ def _decontaminate_group_averaged(
             counts[idx] += 1
     seen = counts > 0
     averaged = np.column_stack((np.flatnonzero(seen), total[seen] / counts[seen]))
-    return averaged, regions, points_in_regions
+    return averaged, grid
 
 
 def _residual_color_shift(delta_ebv: NDArray, dr_params: dict[str, Any]) -> float:
@@ -866,6 +903,8 @@ def compute_statistical_membership(
                 message=f"Iteration {it + 1}: differential reddening corrected",
                 delta_ebv=np.asarray(EBV).copy(),
                 delta_ebv_estimated=np.asarray(dr.delta_ebv_estimated).copy(),
+                spatial_regions=list(subfovs),
+                reddening=dr,
             ),
         )
 
@@ -880,14 +919,14 @@ def compute_statistical_membership(
                 df_cluster.loc[group.index, target_mag_col_error[0]].to_numpy(),
                 df_cluster.loc[group.index, target_mag_col_error[1]].to_numpy(),
             )
-            membership, regions, points_in_regions = _decontaminate_group_averaged(
+            membership, grid = _decontaminate_group_averaged(
                 b1, b2, errors, field_pts, fovr, grid_args, grid_realizations, rng
             )
 
             if plot_voronoi:
                 from mgcs_pytools import plotting
 
-                plotting.plot_cmd_and_vorgrid(b1, b2, regions, points_in_regions)
+                plotting.plot_cmd_and_vorgrid(b1, b2, grid.regions, grid.points_in_regions)
                 plt.draw()
                 plt.pause(1.0)
 
@@ -912,7 +951,9 @@ def compute_statistical_membership(
                     n_groups=n_groups,
                     group=i + 1,
                     message=f"Iteration {it + 1}: group {i + 1}/{n_groups} decontaminated",
-                    regions=regions,
+                    regions=grid.regions,
+                    grid=grid,
+                    group_index=group.index.to_numpy(),
                 ),
             )
 
