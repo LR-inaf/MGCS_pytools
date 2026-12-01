@@ -7,8 +7,9 @@
    :width: 100%
    :alt: Run step at the end of the run: reddening maps, corrected CMD and convergence.
 
-   End of the NGC 6749 run: the third iteration only adds noise to the reddening map, and the
-   residual correction is well below the median color error.
+   End of the NGC 6749 run: the third iteration, and a hypothetical fourth one, only add
+   noise to the reddening map, and the residual correction is well below the median color
+   error.
 
 The page summarizes the input and lists any remaining problem; **Run** is enabled when
 there are no errors. Each iteration
@@ -25,12 +26,18 @@ Differential reddening
 Added in iteration N
    The correction added by the current iteration alone: large and structured at first,
    only scattered noise once the reddening has converged.
+Would be added in iteration N + 1
+   Shown at the end of the run: the correction that one more iteration would apply,
+   obtained by repeating only the reddening step on the final magnitudes and memberships.
+   Scattered noise means that the map has converged; a coherent patch means that some area
+   still needs correcting (run more iterations, or check the reference stars there).
 Corrected CMD
    The CMD corrected up to the current iteration, colored by the membership of the last
    completed decontamination.
 Convergence
    The typical residual correction of every iteration, as a color shift, against the
-   median color error. The iterations stop when the correction falls below the error,
+   median color error; the empty point is the one of the further iteration above. The
+   iterations stop when the correction falls below the error,
    after one more iteration, or at the maximum number of iterations
    (:ref:`param-iterations`).
 
