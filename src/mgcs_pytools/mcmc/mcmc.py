@@ -1,7 +1,8 @@
 """Wrapper around :mod:`emcee` to run ensemble MCMC fits of mixture models."""
 
 import multiprocessing
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Callable
 
 import emcee
 import numpy as np
@@ -9,6 +10,29 @@ from emcee.backends import HDFBackend
 from numpy.typing import NDArray
 
 from .set_posterior import posterior
+
+
+@dataclass(frozen=True)
+class MCMCProgress:
+    """Progress of :meth:`MCMCEnsembleSampler.run`.
+
+    Attributes
+    ----------
+    step : int
+        Steps done.
+    nsteps : int
+        Steps requested.
+    acceptance : float
+        Mean acceptance fraction of the walkers so far.
+    walker_median : NDArray
+        Median over the walkers of every parameter, for each step since the previous
+        report, shape (steps, ndim): enough to draw the evolution of the chain.
+    """
+
+    step: int
+    nsteps: int
+    acceptance: float
+    walker_median: NDArray
 
 
 class MCMCEnsembleSampler:
@@ -65,6 +89,9 @@ class MCMCEnsembleSampler:
         except ``hdf_backend_kwargs`` are then ignored. Default is False.
     hdf_backend_kwargs : dict or None, optional
         Dictionary containing the parameters to use for the HDFBackend.
+    seed : int or None, optional
+        Seed of the initial positions of the walkers and of the moves of the sampler, for
+        reproducible runs. Default is None (not reproducible).
 
     Attributes
     ----------
@@ -124,6 +151,7 @@ class MCMCEnsembleSampler:
         parallel: bool = False,  # TODO: now with parallel is slower!
         from_previous_run: bool = False,
         hdf_backend_kwargs: dict | None = None,
+        seed: int | None = None,
     ) -> None:
         self.from_previous_run: bool = from_previous_run
         if not self.from_previous_run:
@@ -148,33 +176,35 @@ class MCMCEnsembleSampler:
             self.lnk_params: NDArray | None = lnk_params
             self.chain: NDArray | None = None
 
+            # numpy.random module or a seeded RandomState: same uniform/dirichlet API
+            random: Any = np.random if seed is None else np.random.RandomState(seed)
             if p0 is None:
                 if self.qmin is None or self.qmax is None:
                     raise ValueError("Must provide qmin and qmax if p0 is not given.")
                 self.p0: NDArray = np.array(
-                    [np.random.uniform(self.qmin, self.qmax) for _ in range(self.nwalkers)]
+                    [random.uniform(self.qmin, self.qmax) for _ in range(self.nwalkers)]
                 )
                 # Ensure mixture weights sum to <= 1.0 when multiple components are used
                 if self.ncomp == 2:
                     self.p0[:, -1] = np.clip(
-                        np.random.uniform(0.2, 0.8, size=self.nwalkers),
+                        random.uniform(0.2, 0.8, size=self.nwalkers),
                         self.qmin[-1],
                         self.qmax[-1],
                     )
                 elif self.ncomp == 3:
                     self.p0[:, -2] = np.clip(
-                        np.random.uniform(0.3, 0.6, size=self.nwalkers),
+                        random.uniform(0.3, 0.6, size=self.nwalkers),
                         self.qmin[-2],
                         self.qmax[-2],
                     )
                     self.p0[:, -1] = np.clip(
-                        np.random.uniform(0.0, 0.3, size=self.nwalkers),
+                        random.uniform(0.0, 0.3, size=self.nwalkers),
                         self.qmin[-1],
                         self.qmax[-1],
                     )
                 elif self.ncomp > 3:
                     n_weights = self.ncomp - 1
-                    dirichlet_w = np.random.dirichlet(np.ones(self.ncomp), size=self.nwalkers)
+                    dirichlet_w = random.dirichlet(np.ones(self.ncomp), size=self.nwalkers)
                     self.p0[:, -n_weights:] = np.clip(
                         dirichlet_w[:, :n_weights],
                         self.qmin[-n_weights:],
@@ -216,6 +246,8 @@ class MCMCEnsembleSampler:
                 backend=backend,
                 pool=self.pool,
             )
+            if seed is not None:
+                self.sampler.random_state = np.random.RandomState(seed + 1).get_state()
         else:
             if hdf_backend_kwargs is None:
                 hdf_backend_kwargs = {}
@@ -239,6 +271,66 @@ class MCMCEnsembleSampler:
                     self.pool = None
         else:
             raise TypeError("Sampler is not an EnsembleSampler, cannot run MCMC.")
+
+    def run(
+        self,
+        progress_callback: Callable[[MCMCProgress], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
+        report_every: int = 100,
+    ) -> int:
+        """Run the MCMC step by step, reporting the progress and allowing to stop.
+
+        Unlike :meth:`run_emcee`, a stopped run keeps the steps already done: the chain
+        returned by :meth:`get_chain` contains them.
+
+        Parameters
+        ----------
+        progress_callback : callable or None, optional
+            Called every ``report_every`` steps (and at the end) with an
+            :class:`MCMCProgress`. Default is None.
+        should_stop : callable or None, optional
+            Checked after every step; when it returns True the run ends. Default is None.
+        report_every : int, optional
+            Number of steps between two progress reports. Default is 100.
+
+        Returns
+        -------
+        int
+            Number of steps done.
+
+        Raises
+        ------
+        TypeError
+            If the sampler was loaded from a previous run and cannot be run again.
+        """
+        if not isinstance(self.sampler, emcee.EnsembleSampler):
+            raise TypeError("Sampler is not an EnsembleSampler, cannot run MCMC.")
+        done, last_report = 0, 0
+        try:
+            for done, _ in enumerate(self.sampler.sample(self.p0, iterations=self.nsteps), 1):
+                stop = should_stop is not None and should_stop()
+                if done - last_report >= report_every or done == self.nsteps or stop:
+                    if progress_callback is not None:
+                        progress_callback(self._progress(last_report, done))
+                    last_report = done
+                if stop:
+                    break
+        finally:
+            if self.pool is not None:
+                self.pool.close()
+                self.pool.join()
+                self.pool = None
+        return done
+
+    def _progress(self, start: int, done: int) -> MCMCProgress:
+        """Progress report with the walker medians of the steps ``start:done``."""
+        chain = self.sampler.get_chain()[start:done]
+        return MCMCProgress(
+            step=done,
+            nsteps=self.nsteps,
+            acceptance=float(np.mean(self.sampler.acceptance_fraction)),
+            walker_median=np.median(chain, axis=1),
+        )
 
     def get_autocorr_time(self, **kwargs) -> NDArray:
         """Get the autocorrelation time of the chains.
