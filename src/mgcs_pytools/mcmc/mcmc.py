@@ -324,7 +324,7 @@ class MCMCEnsembleSampler:
 
     def _progress(self, start: int, done: int) -> MCMCProgress:
         """Progress report with the walker medians of the steps ``start:done``."""
-        chain = self.sampler.get_chain()[start:done]
+        chain = self.sampler.get_chain(discard=start)  # only the steps since the last report
         return MCMCProgress(
             step=done,
             nsteps=self.nsteps,

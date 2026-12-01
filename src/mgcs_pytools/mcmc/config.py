@@ -369,9 +369,9 @@ def suggest_components(x: NDArray, y: NDArray, ncomp: int = 2) -> list[Component
     """Priors suggested from the data: a compact cluster and broad field components.
 
     The cluster is centered on the densest point of the diagram (peak of a 2D histogram),
-    with means within 1 unit of it and dispersions below 1; the field components cover the
-    16th-84th percentile range of the data with dispersions between 0.5 and 3 times the
-    standard deviation. They are starting points to be checked on the diagram.
+    with means within 1 unit of it and dispersions below 1; the means of the field
+    components cover the 5th-95th percentile range of the data, their dispersions 0.5 to 3
+    times the standard deviation. They are starting points to be checked on the diagram.
 
     Parameters
     ----------
@@ -402,13 +402,15 @@ def suggest_components(x: NDArray, y: NDArray, ncomp: int = 2) -> list[Component
         sigma_x=(0.0, 1.0),
         sigma_y=(0.0, 1.0),
     )
-    q16_x, q84_x = np.percentile(x, [16, 84])
-    q16_y, q84_y = np.percentile(y, [16, 84])
+    # the field mean can sit far from the median of the data (the cluster pulls it):
+    # its prior covers the 5th-95th percentile range
+    q05_x, q95_x = np.percentile(x, [5, 95])
+    q05_y, q95_y = np.percentile(y, [5, 95])
     fields_ = [
         ComponentPrior(
             "field" if k == 0 else f"field {k + 1}",
-            mu_x=(round(float(q16_x), 2), round(float(q84_x), 2)),
-            mu_y=(round(float(q16_y), 2), round(float(q84_y), 2)),
+            mu_x=(round(float(q05_x), 2), round(float(q95_x), 2)),
+            mu_y=(round(float(q05_y), 2), round(float(q95_y), 2)),
             sigma_x=(round(0.5 * sd, 2), round(3 * sd, 2)),
             sigma_y=(round(0.5 * sd, 2), round(3 * sd, 2)),
         )
