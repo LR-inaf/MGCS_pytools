@@ -5,11 +5,14 @@ from __future__ import annotations
 import copy
 import logging
 import threading
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
+from numpy.typing import NDArray
 from PySide6.QtCore import QElapsedTimer, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -23,7 +26,9 @@ from PySide6.QtWidgets import (
 from mgcs_pytools import plotting
 from mgcs_pytools.plotting._figure import cmd_labels
 from mgcs_pytools.statistical_membership.config import PhotometricConfig, ValidationIssue
+from mgcs_pytools.statistical_membership.dr_correction import DifferentialReddeningResult
 from mgcs_pytools.statistical_membership.membership import (
+    GroupGrid,
     ProgressCallback,
     ProgressReport,
     StopCallback,
@@ -36,6 +41,33 @@ from ..workers import FunctionWorker
 from .data_page import robust_cmd_limits
 
 logger = logging.getLogger("mgcs_pytools.gui")
+
+
+@dataclass
+class RunDiagnostics:
+    """Internals of the last iteration of a run, for the Regions and grids results.
+
+    Attributes
+    ----------
+    iteration : int
+        Iteration they come from (the last one at the end of the run).
+    regions : list of shapely.Polygon
+        Concentric spatial regions on the tangent plane [arcsec].
+    grids : dict of int to GroupGrid
+        Voronoi grid of each region (0-based), the last one when several are averaged.
+    group_index : dict of int to NDArray
+        DataFrame index of the target stars of each region.
+    reddening : DifferentialReddeningResult or None
+        Rotated CMD, reference stars and fiducial line of the reddening correction.
+    """
+
+    iteration: int = 0
+    regions: list[Any] = field(default_factory=list)
+    grids: dict[int, GroupGrid] = field(default_factory=dict)
+    group_index: dict[int, NDArray] = field(default_factory=dict)
+    reddening: DifferentialReddeningResult | None = None
+
+
 CANCELLED = "PipelineCancelled"
 
 
@@ -81,6 +113,7 @@ class RunPage(QWidget):
         self._worker: FunctionWorker | None = None
         self._stop = threading.Event()
         self._delta_ebv: np.ndarray | None = None
+        self.diagnostics = RunDiagnostics()
         self._elapsed = QElapsedTimer()
         self._clock = QTimer(self, interval=1000)
         self._clock.timeout.connect(self._show_elapsed)
@@ -186,6 +219,7 @@ class RunPage(QWidget):
             return
         self._stop.clear()
         self._delta_ebv = np.zeros(len(self._target))
+        self.diagnostics = RunDiagnostics()
         self._membership = None
         worker = FunctionWorker(
             run_pipeline, self._target, self._parallel, copy.deepcopy(self._config)
@@ -230,6 +264,7 @@ class RunPage(QWidget):
     # ------------------------------------------------------------------ progress
     def _on_progress(self, report: ProgressReport) -> None:
         self.status.setText(report.message)
+        self._record(report)
         if report.stage == "reddening" and report.delta_ebv is not None:
             self.progress.setRange(0, report.n_groups)
             self.progress.setValue(0)
@@ -244,6 +279,19 @@ class RunPage(QWidget):
                     f"{report.message}: reddening converged, one more iteration (if any)."
                 )
             self._draw_live(report.membership)
+
+    def _record(self, report: ProgressReport) -> None:
+        """Keep the grids and reference stars of the current (in the end, last) iteration."""
+        if report.stage == "reddening":
+            self.diagnostics = RunDiagnostics(
+                iteration=report.iteration,
+                regions=list(report.spatial_regions or []),
+                reddening=report.reddening,
+            )
+        elif report.stage == "group" and report.group is not None and report.grid is not None:
+            self.diagnostics.grids[report.group - 1] = report.grid
+            if report.group_index is not None:
+                self.diagnostics.group_index[report.group - 1] = report.group_index
 
     def _draw_live(self, membership: np.ndarray | None) -> None:
         """Left: reddening map so far. Right: target CMD colored by membership."""

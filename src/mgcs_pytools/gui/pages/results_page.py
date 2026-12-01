@@ -10,6 +10,7 @@ from typing import Any, Callable
 import matplotlib as mpl
 import numpy as np
 import pandas as pd
+import shapely
 from matplotlib.figure import Figure
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -18,10 +19,13 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
     QSlider,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -30,6 +34,7 @@ from PySide6.QtWidgets import (
 from mgcs_pytools import plotting
 from mgcs_pytools.io import write_catalog
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
+from mgcs_pytools.statistical_membership.membership import project_catalog
 
 from ..appearance import (
     LIGHT_STYLE,
@@ -42,15 +47,31 @@ from ..script import python_script
 from ..session import Session
 from ..widgets.mpl_canvas import MplCanvas, apply_aspect
 from .data_page import robust_cmd_limits
+from .run_page import RunDiagnostics
 
 logger = logging.getLogger("mgcs_pytools.gui")
 CATALOG_FILTER = (
     "CSV (*.csv);;Tab separated (*.tsv);;FITS (*.fits);;HDF5 (*.h5 *.hdf5);;All files (*)"
 )
 FIGURE_FORMATS = ("png", "pdf", "svg")
-TABS = ("Overview", "Decontamination", "Spatial distribution", "Differential reddening")
+TABS = (
+    "Overview",
+    "Decontamination",
+    "Spatial distribution",
+    "Differential reddening",
+    "Regions and grids",
+)
+REGIONS = "Regions and grids"
 EXPORT_SIZE = (11.0, 9.0)
-EXPORT_SIZES = {"Differential reddening": (17.0, 6.0)}
+EXPORT_SIZES = {"Differential reddening": (17.0, 6.0), REGIONS: (18.0, 6.5)}
+REGION_COLUMNS = (
+    "Region",
+    "Area [arcmin²]",
+    "Target stars",
+    "Expected field stars",
+    "Voronoi cells",
+    "Mean membership",
+)
 THRESHOLD_TABS = {"Decontamination", "Spatial distribution"}
 
 
@@ -63,6 +84,7 @@ class ResultsPage(QWidget):
         self._result: pd.DataFrame | None = None
         self._parallel: pd.DataFrame | None = None
         self._session = Session()
+        self._diagnostics = RunDiagnostics()
         self._drawn: set[str] = set()
         self._redraw_timer = QTimer(self, singleShot=True, interval=300)
         self._redraw_timer.timeout.connect(self._on_threshold_settled)
@@ -110,7 +132,7 @@ class ResultsPage(QWidget):
         for name in TABS:
             canvas = MplCanvas()
             self.canvases[name] = canvas
-            self.tabs.addTab(canvas, name)
+            self.tabs.addTab(self._regions_page(canvas) if name == REGIONS else canvas, name)
         self.tabs.currentChanged.connect(lambda _: self._draw_current())
 
         self.only_members = QCheckBox("Only stars above the threshold")
@@ -163,10 +185,49 @@ class ResultsPage(QWidget):
             widget.setEnabled(enabled)
 
     # ------------------------------------------------------------------ data
-    def set_result(self, result: pd.DataFrame, parallel: pd.DataFrame, session: Session) -> None:
-        """Show the result of a run (``session`` holds the settings that produced it)."""
+    def _regions_page(self, canvas: MplCanvas) -> QWidget:
+        """Spatial regions, Voronoi grid of a region and reference stars, with a table."""
+        self.region_combo = QComboBox()
+        self.region_combo.setToolTip("Region whose CMD and Voronoi grid are shown (or click it).")
+        self.region_combo.currentIndexChanged.connect(self._on_region)
+        self.show_field = QCheckBox("Parallel-field stars")
+        self.show_field.setToolTip("Overlay the parallel-field stars on the CMD of the region.")
+        self.show_field.toggled.connect(self._on_region)
+        self.regions_note = QLabel(wordWrap=True)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Region:"))
+        row.addWidget(self.region_combo)
+        row.addWidget(self.show_field)
+        row.addWidget(self.regions_note, stretch=1)
+        self.region_table = QTableWidget(0, len(REGION_COLUMNS))
+        self.region_table.setHorizontalHeaderLabels(list(REGION_COLUMNS))
+        self.region_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.region_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.region_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.region_table.setMaximumHeight(190)
+        self.region_table.cellClicked.connect(lambda r, _: self.region_combo.setCurrentIndex(r))
+        canvas.canvas.mpl_connect("button_press_event", self._on_map_click)
+        page = QWidget()
+        column = QVBoxLayout(page)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addLayout(row)
+        column.addWidget(canvas, stretch=1)
+        column.addWidget(self.region_table)
+        return page
+
+    def set_result(
+        self,
+        result: pd.DataFrame,
+        parallel: pd.DataFrame,
+        session: Session,
+        diagnostics: RunDiagnostics | None = None,
+    ) -> None:
+        """Show the result of a run (``session`` holds the settings that produced it,
+        ``diagnostics`` the grids and reference stars of its last iteration)."""
         self._result, self._parallel = result, parallel
         self._session = copy.deepcopy(session)
+        self._diagnostics = diagnostics or RunDiagnostics()
+        self._fill_regions()
         self._drawn.clear()
         self._set_enabled(True)
         self.spin.setValue(self.config.member_threshold)
@@ -231,12 +292,112 @@ class ResultsPage(QWidget):
         self._drawn.add(name)
         return fig
 
+    # ------------------------------------------------------------------ regions and grids
+    def _fill_regions(self) -> None:
+        """Region selector, table of the regions and note on the grids."""
+        d, result = self._diagnostics, self._result
+        assert result is not None
+        self.region_combo.blockSignals(True)
+        self.region_combo.clear()
+        self.region_combo.addItems([str(i + 1) for i in range(len(d.regions))])
+        self.region_combo.blockSignals(False)
+        grids = self.config.grid_realizations
+        self.regions_note.setText(
+            f"Iteration {d.iteration}"
+            + (f" · one of the {grids} averaged grids of each region" if grids > 1 else "")
+            if d.regions
+            else "No regions recorded for this result."
+        )
+        c = self.config
+        field_area = (c.parallel_fov or 0.0) * 3600.0**2  # arcsec^2
+        n_field = 0 if self._parallel is None else len(self._parallel)
+        self.region_table.setRowCount(len(d.regions))
+        for i, region in enumerate(d.regions):
+            index = d.group_index.get(i)
+            members = result.loc[index, "membership"] if index is not None else pd.Series()
+            grid = d.grids.get(i)
+            expected = n_field * region.area / field_area if field_area else float("nan")
+            values = [
+                str(i + 1),
+                f"{region.area / 3600:.2f}",
+                f"{len(members):,}",
+                f"{expected:,.0f}",
+                "" if grid is None else f"{len(grid.points_in_regions):,}",
+                "" if members.empty else f"{members.mean():.2f}",
+            ]
+            for col, value in enumerate(values):
+                self.region_table.setItem(i, col, QTableWidgetItem(value))
+
+    def _on_region(self) -> None:
+        self.region_table.selectRow(self.region_combo.currentIndex())
+        self._drawn.discard(REGIONS)
+        self._draw_current()
+
+    def _on_map_click(self, event: Any) -> None:
+        """Select the region clicked on the map."""
+        if event.inaxes is None or event.inaxes is not getattr(self, "_regions_map", None):
+            return
+        point = shapely.Point(event.xdata, event.ydata)
+        for i, region in enumerate(self._diagnostics.regions):
+            if region.contains(point):
+                self.region_combo.setCurrentIndex(i)
+                return
+
+    def _draw_regions(self, fig: Figure) -> None:
+        """Regions on the sky, CMD grid of the selected region, reference stars."""
+        assert self._result is not None
+        d, c = self._diagnostics, self.config
+        if not d.regions:
+            raise ValueError("this result has no recorded regions (run the analysis again)")
+        k = max(0, self.region_combo.currentIndex())
+        grid_spec = fig.add_gridspec(1, 3, width_ratios=(1.1, 1, 1))
+        ax_map = fig.add_subplot(grid_spec[0])
+        xi, eta = project_catalog(
+            self._result, c.columns.ra, c.columns.dec, c.coordinate_frame, c.coordinate_scale,
+            c.center,
+        )  # fmt: skip
+        plotting.plot_spatial_regions(
+            xi, eta, d.regions, highlight=k, frame=c.coordinate_frame, ax=ax_map
+        )
+        self._regions_map = ax_map
+        ax_grid = fig.add_subplot(grid_spec[1])
+        grid = d.grids.get(k)
+        if grid is not None:
+            field = None
+            if self.show_field.isChecked() and self._parallel is not None:
+                f1, f2 = (
+                    self._parallel[c.columns.field_band1],
+                    self._parallel[c.columns.field_band2],
+                )
+                field = np.column_stack((f1 - f2, f1))
+            plotting.plot_region_grid(
+                grid, field_points=field, ax=ax_grid, blabel=c.columns.target_band1,
+                vlabel=c.columns.target_band2,
+            )  # fmt: skip
+        ax_grid.set_title(f"Region {k + 1}: Voronoi grid")
+        ax_ref = fig.add_subplot(grid_spec[2])
+        dr = d.reddening
+        if dr is not None and len(dr.abscissa):
+            reference = np.zeros(len(dr.abscissa), dtype=bool)
+            reference[dr.reference_index] = True
+            plotting.plot_rotated_cmd(
+                dr.abscissa, dr.ordinate, roi=dr.roi, fiducial=dr.fiducial, reference=reference,
+                ax=ax_ref,
+            )  # fmt: skip
+            ys = np.asarray(dr.roi.exterior.coords)[:, 1]
+            span = ys.max() - ys.min()
+            ax_ref.set_ylim(ys.max() + 2 * span, ys.min() - 2 * span)
+            xs = dr.abscissa[reference]
+            ax_ref.set_xlim(np.percentile(xs, 0.5) - 1, np.percentile(xs, 99.5) + 1)
+        ax_ref.set_title(f"Reference stars ({0 if dr is None else dr.n_reference:,})")
+
     def _painters(self) -> dict[str, Callable[[Figure], object]]:
         return {
             "Overview": self._draw_overview,
             "Decontamination": self._draw_decontamination,
             "Spatial distribution": self._draw_spatial,
             "Differential reddening": self._draw_reddening,
+            REGIONS: self._draw_regions,
         }
 
     def _bands(self) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, dict[str, Any]]:

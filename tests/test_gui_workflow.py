@@ -225,7 +225,19 @@ def test_main_window_runs_the_whole_workflow(qtbot, tmp_path: Path, catalogs) ->
     qtbot.waitUntil(lambda: "viridis" in overview_cmaps(), timeout=TIMEOUT)
     results.canvases["Overview"].set_aspect("equal")
     files = results.export_figures(tmp_path, "png")
-    assert len(files) == 4 and all(f.stat().st_size > 0 for f in files)
+    assert len(files) == 5 and all(f.stat().st_size > 0 for f in files)
+
+    # regions and grids of the last iteration
+    diagnostics = window.run_page.diagnostics
+    assert diagnostics.iteration == 2 and len(diagnostics.regions) > 1
+    assert set(diagnostics.grids) == set(range(len(diagnostics.regions)))
+    assert results.region_table.rowCount() == len(diagnostics.regions)
+    cells = [results.region_table.item(r, 2) for r in range(results.region_table.rowCount())]
+    total = sum(int(c.text().replace(",", "")) for c in cells if c is not None)
+    assert total == 2700  # every target star is in one region
+    results.tabs.setCurrentIndex(4)
+    results.region_combo.setCurrentIndex(1)
+    assert len(results.canvases["Regions and grids"].figure.axes) >= 3
     results.only_members.setChecked(True)
     written = results.export_catalog(tmp_path / "members.fits")
     assert written.exists()

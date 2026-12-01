@@ -363,7 +363,9 @@ class MainWindow(QMainWindow):
 
     def _on_result(self, result: pd.DataFrame) -> None:
         assert self._run_parallel is not None
-        self.results_page.set_result(result, self._run_parallel, self._run_session)
+        self.results_page.set_result(
+            result, self._run_parallel, self._run_session, self.run_page.diagnostics
+        )
         self._update_steps(self.data_page.is_ready())
         self.go_to_step(RESULTS)
 
