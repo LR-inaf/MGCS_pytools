@@ -23,8 +23,8 @@ It provides two complementary memberships:
 **Proper-motion membership** (:mod:`mgcs_pytools.mcmc`)
    Gaussian mixture of the vector point diagram with any number of components (cluster,
    field and other populations), including the error of every star, sampled with MCMC:
-   every star gets its probability of belonging to each component. Available from Python;
-   a GUI panel is coming soon.
+   every star gets its probability of belonging to each component. Available from Python
+   and from the :ref:`graphical interface <gui-vpd-data>`.
 
 .. list-table::
    :widths: 50 50

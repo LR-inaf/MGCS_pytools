@@ -162,7 +162,9 @@ Stato: completata sul branch `feat/gui-docs`.
 - Test `pytest-qt` in modalità offscreen (`QT_QPA_PLATFORM=offscreen`): avvio finestra, caricamento catalogo, validazione form, esecuzione end-to-end su dataset piccolo.
 - README aggiornato.
 
-### Fase 8 — (successiva) Pannello MCMC
+### Fase 8 — Pannello MCMC ✅
+Stato: completata sul branch `feat/gui-mcmc`. Seconda scheda della finestra principale ("Proper-motion membership") con quattro step: dati, modello (componenti con prior, suggerimento dai dati, ρ = 0, isotropia), esecuzione (avanzamento, stop che conserva i passi, caricamento di una catena), risultati (burn-in e thinning, tabella dei parametri, trace, corner, VPD, membership per ogni componente, esportazioni). Core: `MixtureConfig`/`ComponentPrior` con K componenti, `MCMCEnsembleSampler.run()` con progress/stop e seed, `save_chain`/`load_chain`. Verificata su NGC 6749: stessi risultati del tutorial (1 438 membri, moto medio (−2.817, −5.991) mas/yr).
+
 Mixture con un numero arbitrario di componenti (il core lo supporta già: likelihood, prior e membership per componente); la GUI deve permettere di aggiungere e togliere componenti e mostrare la probabilità di ogni stella per ciascuna. Tabella dei prior per componente (μ₁, μ₂, σ₁, σ₂, ρ, pesi) → `qmin`/`qmax`, esecuzione passo-passo con stop, caricamento da HDF5, slider di burn-in, trace/corner/VPD, membership per componente.
 
 ## 5. Caso di validazione: NGC 6749 (paper II, A&A 707, A258, 2026)

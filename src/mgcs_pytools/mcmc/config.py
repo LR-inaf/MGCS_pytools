@@ -457,3 +457,65 @@ def load_chain(path: str | Path) -> tuple[NDArray, MixtureConfig | None]:
             steps = int(group.attrs.get("iteration", group["chain"].shape[0]))
             return np.asarray(group["chain"][:steps]), None
     raise ValueError(f"No MCMC chain found in {path}.")
+
+
+# ---------------------------------------------------------------------- documentation
+MIXTURE_SECTIONS: dict[str, tuple[str, str]] = {
+    "mcmc-columns": (
+        "Diagram columns",
+        "Which catalog columns hold the two coordinates of the diagram and their errors.",
+    ),
+    "mcmc-sampler": (
+        "Sampler",
+        "Settings of the ensemble MCMC sampler and of the posterior samples.",
+    ),
+}
+"""Documentation sections of the mixture settings, by anchor: (title, introduction)."""
+
+COMPONENT_REFERENCE = """\
+.. _mcmc-components:
+
+Components
+----------
+
+Each component is a bivariate Gaussian with uniform priors on its parameters. Add one
+component per clump of the diagram; their order does not matter, but the priors of the
+means should cover only the clump of each component, so that the components do not swap
+during the sampling.
+
+**Name**
+   Used in the plots and in the exported columns (``membership_<name>``).
+
+**Mean x, mean y** (``mu_x``, ``mu_y``)
+   Prior ranges of the mean of the component.
+
+**Dispersion x, dispersion y** (``sigma_x``, ``sigma_y``)
+   Prior ranges of the intrinsic dispersions; the error of every star is added in
+   quadrature in the likelihood.
+
+**Correlation** (``rho``)
+   Prior range of the correlation coefficient, within [-1, 1]. **ρ = 0** fixes it to 0.
+
+**Isotropic**
+   Use the same dispersion along x and y (``sigma_y`` is linked to ``sigma_x``).
+
+**Fraction**
+   Prior range of the fraction of stars in the component; the last component takes the
+   rest, so the fractions always sum to one.
+"""
+
+
+def mixture_reference_rst() -> str:
+    """reStructuredText reference of the mixture settings, as shown in the GUI."""
+    lines = [COMPONENT_REFERENCE]
+    entries = [(f"columns.{f.name}", f) for f in fields(VPDColumns)]
+    entries += [(f.name, f) for f in fields(MixtureConfig) if f.metadata]
+    for anchor, (title, intro) in MIXTURE_SECTIONS.items():
+        lines += [f".. _{anchor}:", "", title, "-" * len(title), "", intro, ""]
+        for name, f in entries:
+            if f.metadata.get("anchor") != anchor:
+                continue
+            default = "not set" if f.default is None else f"``{f.default!r}``"
+            lines += [f"**{f.metadata['label']}** (``{name}``)", f"   {f.metadata['help']}", "",
+                      f"   Default: {default}.", ""]  # fmt: skip
+    return "\n".join(lines)

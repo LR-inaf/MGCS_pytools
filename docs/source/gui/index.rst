@@ -3,17 +3,19 @@
 GUI user guide
 ==============
 
-The graphical interface runs the photometric membership workflow without writing code:
-load the catalogs, set the parameters, draw the reference region, run the iterative
-differential reddening correction and decontamination, then inspect and export the
-results. Every setting has a tooltip; the **?** buttons open the matching section of the
-:ref:`parameter reference <gui-parameter-reference>`.
+The graphical interface runs both memberships without writing code, in two tabs:
 
-.. note::
+**Photometric membership**
+   Load the catalogs, set the parameters, draw the reference region, run the iterative
+   differential reddening correction and decontamination, then inspect and export the
+   results.
+**Proper-motion membership**
+   Load the proper motions, define the Gaussian components of the vector point diagram,
+   sample their posterior and get the membership of every star to every component.
 
-   The GUI covers the photometric membership. The proper-motion membership (Gaussian
-   mixture of the vector point diagram, see the :ref:`tutorial <tutorial-vpd>`) is
-   available from Python; its GUI panel is coming soon.
+Every setting has a tooltip; the **?** buttons open the matching section of the
+:ref:`parameter reference <gui-parameter-reference>`, and **F1** the page of the current
+step.
 
 Installation and start
 ----------------------
@@ -31,27 +33,41 @@ saved session directly.
 The window
 ----------
 
-The list on the left shows the five steps of the workflow. A step becomes available when
-the previous ones are valid: the steps after **Data** need loaded catalogs and mapped
+The list on the left of each tab shows the steps of its workflow. A step becomes available
+when the previous ones are valid: the steps after **Data** need loaded catalogs and mapped
 columns, **Results** needs a completed run. The **Log** panel at the bottom shows the
 messages of the pipeline; choose the level of detail or hide it from the **View** menu.
 
 .. toctree::
    :maxdepth: 1
+   :caption: Photometric membership
 
    data
    parameters
    roi
    run
    results
+
+.. toctree::
+   :maxdepth: 1
+   :caption: Proper-motion membership
+
+   vpd_data
+   vpd_model
+   vpd_run
+   vpd_results
+
+.. toctree::
+   :maxdepth: 1
+
    parameter_reference
 
 Sessions
 --------
 
 **File > Save session** writes a ``.mgcs.json`` file with the catalog files, row
-selections, missing-value codes, column mapping and every parameter, turn-off and region
-of interest included. **File > Open session** restores it and reads the catalogs again;
+selections, missing-value codes, column mapping and every parameter of both tabs (turn-off,
+region of interest and mixture components included). **File > Open session** restores it and reads the catalogs again;
 catalog paths are also looked up next to the session file, so a folder with the session
 and its catalogs can be moved or shared. The results are not stored in the session:
 export them from the :ref:`results step <gui-results>`.
