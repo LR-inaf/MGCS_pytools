@@ -246,3 +246,33 @@ def test_vpd_layers_can_be_switched_off():
     assert not any(isinstance(c, PathCollection) for c in only_contours.axes[0].collections)
     plain = plot_vpd_and_mdist_component(x, y, chain, membership=p, ncomp=2, show_membership=False)
     assert len(plain.axes) == 3  # diagram and marginals, no color bar
+
+
+def test_spatial_regions_and_region_grid():
+    from shapely import Point
+
+    from mgcs_pytools.plotting import plot_region_grid, plot_spatial_regions
+    from mgcs_pytools.statistical_membership import GroupGrid
+
+    rng = np.random.default_rng(3)
+    inner = Point(0, 0).buffer(10)
+    regions = [inner, Point(0, 0).buffer(20).difference(inner)]
+    fig = plot_spatial_regions(
+        rng.uniform(-20, 20, 300), rng.uniform(-20, 20, 300), regions, highlight=1
+    )
+    ax = fig.axes[0]
+    assert ax.xaxis_inverted() and [t.get_text() for t in ax.texts] == ["1", "2"]
+    assert len(ax.patches) == 1  # the highlighted ring, hole included
+
+    cells = [Point(0, 20).buffer(1), Point(1, 20).buffer(1), Point(5, 5).buffer(1)]
+    grid = GroupGrid(
+        regions=np.array(cells, dtype=object),
+        points_in_regions=[(0, [0, 1]), (1, [2])],
+        field_counts={0: 1.0, 1: 2.0},
+        cmd_points=np.array([[0.0, 20.0], [0.1, 20.1], [1.0, 20.0]]),
+    )
+    fig = plot_region_grid(grid, field_points=np.array([[0.5, 20.0]]))
+    values = fig.axes[0].collections[0].get_array()
+    assert values[0] == pytest.approx(0.5) and values[1] == pytest.approx(2.0)
+    assert np.ma.getmaskarray(values)[2]  # no target stars: NaN, transparent cell
+    assert fig.axes[0].yaxis_inverted()

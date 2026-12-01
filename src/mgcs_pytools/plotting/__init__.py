@@ -21,8 +21,13 @@ from .membership import (
     plot_membership_overview,
     plot_spatial_membership,
 )
-from .spatial import plot_reddening_map, sky_offsets
-from .voronoi import plot_cmd_and_vorgrid, plot_voronoi_grid, show_cmds_with_voronoi
+from .spatial import plot_reddening_map, plot_spatial_regions, sky_offsets
+from .voronoi import (
+    plot_cmd_and_vorgrid,
+    plot_region_grid,
+    plot_voronoi_grid,
+    show_cmds_with_voronoi,
+)
 
 # Backward-compatible alias
 plot_differential_reddening_map = plot_reddening_map
@@ -38,6 +43,8 @@ __all__ = [
     "plot_reddening_map",
     "plot_differential_reddening_map",
     "sky_offsets",
+    "plot_spatial_regions",
+    "plot_region_grid",
     "plot_voronoi_grid",
     "plot_cmd_and_vorgrid",
     "show_cmds_with_voronoi",

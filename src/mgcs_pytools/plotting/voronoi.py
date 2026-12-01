@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Any, Sequence
 
+import matplotlib as mpl
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
@@ -63,6 +64,68 @@ def plot_voronoi_grid(
     ax.add_collection(cells)
     ax.autoscale_view()
     fig.colorbar(cells, ax=ax, label="Stars per cell")
+    return fig
+
+
+def plot_region_grid(
+    grid: Any,
+    field_points: ArrayLike | None = None,
+    ax: Axes | None = None,
+    cmap: str = "viridis",
+    blabel: str = DEFAULT_BAND1_LABEL,
+    vlabel: str = DEFAULT_BAND2_LABEL,
+) -> Figure:
+    """CMD of a spatial region with its Voronoi cells colored by the expected contamination.
+
+    Every cell is colored by the expected field fraction, the expected number of field
+    stars divided by the target stars in the cell (above 1: all its stars are removed).
+
+    Parameters
+    ----------
+    grid : GroupGrid
+        Grid of the region (see :class:`~mgcs_pytools.statistical_membership.GroupGrid`).
+    field_points : array-like, optional
+        (color, magnitude) of the parallel-field stars, drawn as crosses. Default is None.
+    ax : matplotlib.axes.Axes, optional
+        Axes to plot on. If None, a new figure is created.
+    cmap : str, optional
+        Colormap of the field fraction. Default is ``"viridis"``.
+    blabel, vlabel : str, optional
+        Labels of band 1 and band 2.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Figure containing the CMD.
+    """
+    fig, ax = axes_or_new(ax, figsize=(6, 7))
+    counts = {int(cell): len(stars) for cell, stars in grid.points_in_regions}
+    polygons, values = [], []
+    for cell, region in enumerate(grid.regions):
+        n_target = counts.get(cell, 0)
+        fraction = grid.field_counts.get(cell, 0.0) / n_target if n_target else np.nan
+        for part in getattr(region, "geoms", [region]):
+            polygons.append(np.asarray(part.exterior.coords))
+            values.append(fraction)
+    # cells without target stars (NaN fraction) stay transparent
+    colormap = mpl.colormaps[cmap].with_extremes(bad=(0.0, 0.0, 0.0, 0.0))
+    cells = PolyCollection(polygons, array=np.asarray(values), cmap=colormap, norm=Normalize(0, 1))
+    cells.set(edgecolor=foreground(), linewidth=0.2, alpha=0.8)
+    ax.add_collection(cells)
+    points = np.asarray(grid.cmd_points, dtype=float)
+    ax.scatter(points[:, 0], points[:, 1], s=2, lw=0, color=foreground(), label="target")
+    if field_points is not None:
+        field = np.asarray(field_points, dtype=float)
+        ax.scatter(
+            field[:, 0], field[:, 1], s=8, marker="x", lw=0.6, color="tab:red", alpha=0.6,
+            label="parallel field",
+        )  # fmt: skip
+        ax.legend(loc="upper right", markerscale=2)
+    lo, hi = np.nanpercentile(points, [0.5, 99.5], axis=0)
+    pad = 0.08 * (hi - lo)
+    ax.set(xlim=(lo[0] - pad[0], hi[0] + pad[0]), ylim=(hi[1] + pad[1], lo[1] - pad[1]))
+    ax.set(**cmd_labels(blabel, vlabel))
+    fig.colorbar(cells, ax=ax, label="field / target stars", shrink=0.9)
     return fig
 
 
