@@ -11,7 +11,7 @@ needs two, the cluster and the field.
 
 .. tip::
 
-   The same analysis runs in the **Proper-motion membership** tab of the
+   The same analysis runs in the **Proper motions** tab of the
    :ref:`GUI <gui-vpd-data>`, which also suggests the priors from the data.
 
 Data

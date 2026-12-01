@@ -20,7 +20,7 @@ It provides two complementary memberships:
    adaptive Voronoi cells, iterated with a differential reddening correction. Available
    from Python and from a :ref:`graphical interface <gui-guide>`.
 
-**Proper-motion membership** (:mod:`mgcs_pytools.mcmc`)
+**Proper motions** (:mod:`mgcs_pytools.mcmc`)
    Gaussian mixture of the vector point diagram with any number of components (cluster,
    field and other populations), including the error of every star, sampled with MCMC:
    every star gets its probability of belonging to each component. Available from Python

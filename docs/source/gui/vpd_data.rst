@@ -9,8 +9,9 @@ Proper motions 1. Data
 
    NGC 6749: GaiaHub proper motions with the error cut of paper II.
 
-The **Proper-motion membership** tab fits the vector point diagram (VPD) with a mixture of
-Gaussians. Load a catalog with the two coordinates of the diagram and their errors (usually
+The **Proper motions** tab analyzes the vector point diagram (VPD) with a mixture of
+Gaussians: the parameters of every component (mean motion, dispersions, correlation,
+fraction) and the membership of every star to each. Load a catalog with the two coordinates of the diagram and their errors (usually
 the proper motions in RA and Dec, in mas/yr), in any of the formats of the photometric
 workflow.
 

@@ -27,6 +27,8 @@ so that the components do not swap during the sampling.
 Sampler
 -------
 
-Number of walkers (at least twice the parameters), steps, burn-in, thinning and seed (see
-:ref:`mcmc-sampler`). Burn-in and thinning can also be changed after the run, in the
+Number of walkers (at least twice the parameters), steps, burn-in, thinning, moves of the
+walkers and seed (see :ref:`mcmc-sampler`). The default moves mix differential evolution
+with snooker moves, which can jump between separated modes and suit mixtures; the
+affine-invariant *stretch* move of emcee is efficient for simpler, unimodal posteriors. Burn-in and thinning can also be changed after the run, in the
 results.

@@ -9,9 +9,10 @@ The graphical interface runs both memberships without writing code, in two tabs:
    Load the catalogs, set the parameters, draw the reference region, run the iterative
    differential reddening correction and decontamination, then inspect and export the
    results.
-**Proper-motion membership**
-   Load the proper motions, define the Gaussian components of the vector point diagram,
-   sample their posterior and get the membership of every star to every component.
+**Proper motions**
+   2D analysis of the vector point diagram: load the proper motions, define the Gaussian
+   components, sample their posterior and get the parameters of every component and the
+   membership of every star to each.
 
 Every setting has a tooltip; the **?** buttons open the matching section of the
 :ref:`parameter reference <gui-parameter-reference>`, and **F1** the page of the current

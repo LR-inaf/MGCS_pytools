@@ -157,7 +157,7 @@ The **Photometric membership** tab guides you through five steps:
 4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.
 5. **Results**: adjust the membership threshold and export the catalog, the figures and an equivalent Python script.
 
-The **Proper-motion membership** tab fits the vector point diagram with a mixture of any number of Gaussian components: load the proper motions, define the components (priors suggested from the data), follow the MCMC sampling, then inspect the posterior and export the membership of every star to every component.
+The **Proper motions** tab analyzes the vector point diagram with a mixture of any number of Gaussian components: load the proper motions, define the components (priors suggested from the data), follow the MCMC sampling, then inspect the posterior and export the membership of every star to every component.
 
 Sessions can be saved and reopened (`.mgcs.json`). The *GUI user guide* and the *parameter reference* of the documentation (`mgcs-docs`, or **Help** in the GUI) describe every step and parameter; **F1** opens the page of the current step.
 
