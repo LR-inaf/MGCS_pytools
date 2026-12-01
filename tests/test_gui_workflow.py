@@ -237,7 +237,12 @@ def test_main_window_runs_the_whole_workflow(qtbot, tmp_path: Path, catalogs) ->
     assert total == 2700  # every target star is in one region
     results.tabs.setCurrentIndex(4)
     results.region_combo.setCurrentIndex(1)
-    assert len(results.canvases["Regions and grids"].figure.axes) >= 3
+    regions_figure = results.canvases["Regions and grids"].figure
+    assert len(regions_figure.axes) >= 3
+    assert any("in region 2" in ax.get_title() for ax in regions_figure.axes)
+    # live plots of the run: maps, corrected CMD and convergence of the last iteration
+    titles = [ax.get_title() for ax in window.run_page.canvas.figure.axes]
+    assert "Added in iteration 2" in titles and "Convergence" in titles
     results.only_members.setChecked(True)
     written = results.export_catalog(tmp_path / "members.fits")
     assert written.exists()

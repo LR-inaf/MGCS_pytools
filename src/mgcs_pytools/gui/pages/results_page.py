@@ -377,19 +377,32 @@ class ResultsPage(QWidget):
         ax_grid.set_title(f"Region {k + 1}: Voronoi grid")
         ax_ref = fig.add_subplot(grid_spec[2])
         dr = d.reddening
+        n_region = 0
         if dr is not None and len(dr.abscissa):
-            reference = np.zeros(len(dr.abscissa), dtype=bool)
-            reference[dr.reference_index] = True
             plotting.plot_rotated_cmd(
-                dr.abscissa, dr.ordinate, roi=dr.roi, fiducial=dr.fiducial, reference=reference,
-                ax=ax_ref,
+                dr.abscissa, dr.ordinate, roi=dr.roi, fiducial=dr.fiducial, ax=ax_ref
+            )
+            ref = np.asarray(dr.reference_index)
+            # the references are shared by the whole field: each star is corrected with its
+            # nearest ones on the sky, so the stars of a region use mostly those inside it
+            inside = shapely.contains_xy(d.regions[k], xi[ref], eta[ref])
+            n_region = int(inside.sum())
+            ax_ref.scatter(
+                dr.abscissa[ref[~inside]], dr.ordinate[ref[~inside]], s=1, lw=0,
+                c="tab:orange", alpha=0.15, label="other reference stars",
             )  # fmt: skip
+            ax_ref.scatter(
+                dr.abscissa[ref[inside]], dr.ordinate[ref[inside]], s=2, lw=0, c="tab:orange",
+                label=f"reference stars in region {k + 1}",
+            )  # fmt: skip
+            ax_ref.legend(loc="lower left", markerscale=5, fontsize=8)
             ys = np.asarray(dr.roi.exterior.coords)[:, 1]
             span = ys.max() - ys.min()
             ax_ref.set_ylim(ys.max() + 2 * span, ys.min() - 2 * span)
-            xs = dr.abscissa[reference]
+            xs = dr.abscissa[ref]
             ax_ref.set_xlim(np.percentile(xs, 0.5) - 1, np.percentile(xs, 99.5) + 1)
-        ax_ref.set_title(f"Reference stars ({0 if dr is None else dr.n_reference:,})")
+        total = 0 if dr is None else dr.n_reference
+        ax_ref.set_title(f"Reference stars\n{n_region:,} of {total:,} in region {k + 1}")
 
     def _painters(self) -> dict[str, Callable[[Figure], object]]:
         return {
