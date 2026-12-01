@@ -127,3 +127,32 @@ def test_config_and_chain_roundtrip(tmp_path: Path) -> None:
     path = save_chain(tmp_path / "chain.h5", chain, config)
     loaded, stored = load_chain(path)
     assert np.array_equal(loaded, chain) and stored == config
+
+
+def test_moves_presets_and_latex_table() -> None:
+    import emcee
+
+    from mgcs_pytools.mcmc.config import MOVES, build_moves, summary_to_latex
+
+    for name in MOVES:
+        assert all(isinstance(m, emcee.moves.Move) for m, _ in build_moves(name))
+    with pytest.raises(ValueError, match="Unknown moves"):
+        build_moves("teleport")
+    config = _config(moves="stretch", seed=2, nsteps=200, burnin=50)
+    assert MixtureConfig.from_dict(config.to_dict()).moves == "stretch"
+    sampler = MCMCEnsembleSampler(**config.sampler_kwargs(_vpd()))
+    sampler.run()
+    flat = sampler.get_chain(flat=True, discard=50, thin=5)
+    latex = summary_to_latex(config.summary(flat))
+    assert latex.startswith(r"\begin{tabular}{lcc}") and r"$\mu_x$" in latex
+    assert "cluster & field" in latex and latex.count(r"\\") == 7  # header + 6 parameter rows
+
+
+def test_autocorrelation_time_ignores_fixed_parameters() -> None:
+    from mgcs_pytools.mcmc import autocorrelation_time
+
+    rng = np.random.default_rng(0)
+    chain = rng.normal(size=(500, 20, 3))
+    chain[..., 2] = 0.0  # a fixed parameter does not move
+    tau = autocorrelation_time(chain, burnin=100)
+    assert np.isnan(tau[2]) and np.all(tau[:2] < 5)

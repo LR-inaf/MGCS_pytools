@@ -12,6 +12,11 @@ from numpy.typing import NDArray
 from .set_posterior import posterior
 
 
+def default_moves() -> list[tuple[Any, float]]:
+    """Differential evolution (80%) and snooker (20%) moves: the default of the sampler."""
+    return [(emcee.moves.DEMove(), 0.8), (emcee.moves.DESnookerMove(), 0.2)]
+
+
 @dataclass(frozen=True)
 class MCMCProgress:
     """Progress of :meth:`MCMCEnsembleSampler.run`.
@@ -89,6 +94,10 @@ class MCMCEnsembleSampler:
         except ``hdf_backend_kwargs`` are then ignored. Default is False.
     hdf_backend_kwargs : dict or None, optional
         Dictionary containing the parameters to use for the HDFBackend.
+    moves : list or None, optional
+        Moves of the walkers, as accepted by :class:`emcee.EnsembleSampler` (a move or a
+        list of ``(move, weight)`` pairs). Default is None: differential evolution (80%)
+        and differential-evolution snooker (20%) moves, robust for multimodal mixtures.
     seed : int or None, optional
         Seed of the initial positions of the walkers and of the moves of the sampler, for
         reproducible runs. Default is None (not reproducible).
@@ -151,6 +160,7 @@ class MCMCEnsembleSampler:
         parallel: bool = False,  # TODO: now with parallel is slower!
         from_previous_run: bool = False,
         hdf_backend_kwargs: dict | None = None,
+        moves: Any = None,
         seed: int | None = None,
     ) -> None:
         self.from_previous_run: bool = from_previous_run
@@ -239,10 +249,7 @@ class MCMCEnsembleSampler:
                     "lnk_params": self.lnk_params,
                     "pmodel": self.pmodel,
                 },
-                moves=[
-                    (emcee.moves.DEMove(), 0.8),
-                    (emcee.moves.DESnookerMove(), 0.2),
-                ],
+                moves=moves if moves is not None else default_moves(),
                 backend=backend,
                 pool=self.pool,
             )

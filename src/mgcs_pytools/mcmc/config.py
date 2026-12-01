@@ -19,6 +19,7 @@ Example
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,78 @@ from numpy.typing import NDArray
 from mgcs_pytools.statistical_membership.config import ValidationIssue, param
 
 PAR_PER_COMP = 5
+
+MOVES: dict[str, str] = {
+    "de_snooker": "Differential evolution (80%) + snooker (20%)",
+    "stretch": "Stretch (affine invariant, emcee default)",
+    "de": "Differential evolution",
+    "walk": "Walk",
+    "kde": "Kernel density estimate",
+}
+"""Moves of the walkers offered by :class:`MixtureConfig` (see :func:`build_moves`)."""
+
+AUTOCORR_FACTOR = 50
+"""A chain is long enough when it spans this many autocorrelation times (emcee advice)."""
+
+
+def build_moves(name: str) -> list[tuple[Any, float]]:
+    """emcee moves of a :data:`MOVES` key.
+
+    ``"de_snooker"`` mixes differential-evolution moves with snooker moves, which can jump
+    between separated modes: the default, robust for mixtures. ``"stretch"`` is the
+    affine-invariant move of emcee, efficient for unimodal, moderately correlated
+    posteriors. ``"de"`` uses differential evolution only, ``"walk"`` the walk move and
+    ``"kde"`` proposals from a kernel density estimate of the walkers (it needs many
+    walkers).
+    """
+    import emcee
+
+    moves = emcee.moves
+    table: dict[str, list[tuple[Any, float]]] = {
+        "de_snooker": [(moves.DEMove(), 0.8), (moves.DESnookerMove(), 0.2)],
+        "stretch": [(moves.StretchMove(), 1.0)],
+        "de": [(moves.DEMove(), 1.0)],
+        "walk": [(moves.WalkMove(), 1.0)],
+        "kde": [(moves.KDEMove(), 1.0)],
+    }
+    if name not in table:
+        raise ValueError(f"Unknown moves {name!r}; use one of {tuple(MOVES)}.")
+    return table[name]
+
+
+def autocorrelation_time(chain: NDArray, burnin: int = 0) -> NDArray:
+    """Integrated autocorrelation time of every parameter, in steps.
+
+    Parameters
+    ----------
+    chain : NDArray
+        Samples, shape (steps, walkers, ndim).
+    burnin : int, optional
+        Initial steps to discard. Default is 0.
+
+    Returns
+    -------
+    NDArray
+        Time of each parameter (NaN for parameters that do not move, e.g. fixed ones).
+        The estimate is unreliable when the chain is shorter than about 50 times.
+    """
+    import emcee
+
+    samples = np.asarray(chain, dtype=float)[burnin:]
+    tau = np.full(samples.shape[-1], np.nan)
+    moving = samples.std(axis=(0, 1)) > 0
+    if moving.any() and len(samples) > 1:
+        # emcee logs a warning for short chains: the caller reports the length itself
+        emcee_logger = logging.getLogger("emcee.autocorr")
+        disabled, emcee_logger.disabled = emcee_logger.disabled, True
+        try:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                tau[moving] = emcee.autocorr.integrated_time(samples[..., moving], quiet=True)
+        finally:
+            emcee_logger.disabled = disabled
+    return tau
+
+
 PARAMETERS = ("mu_x", "mu_y", "sigma_x", "sigma_y", "rho")
 """Parameters of each component, in the order of the sampler."""
 
@@ -146,6 +219,17 @@ class MixtureConfig:
         minimum=1,
         anchor="mcmc-sampler",
     )
+    moves: str = param(
+        "de_snooker",
+        label="Walker moves",
+        help="How the walkers propose new positions. 'de_snooker' (default): differential "
+        "evolution plus snooker moves, which can jump between separated modes, robust for "
+        "mixtures; 'stretch': the affine-invariant move of emcee, efficient for unimodal "
+        "posteriors; 'de': differential evolution only; 'walk': walk move; 'kde': kernel "
+        "density estimate of the walkers (needs many walkers).",
+        choices=tuple(MOVES),
+        anchor="mcmc-sampler",
+    )
     seed: int | None = param(
         None,
         label="Random seed",
@@ -222,6 +306,7 @@ class MixtureConfig:
             "pmodel": "bivariate_normal",
             "fix_params": self.fix_params(),
             "lnk_params": self.lnk_params(),
+            "moves": build_moves(self.moves),
             "seed": self.seed,
         }
 
@@ -518,4 +603,44 @@ def mixture_reference_rst() -> str:
             default = "not set" if f.default is None else f"``{f.default!r}``"
             lines += [f"**{f.metadata['label']}** (``{name}``)", f"   {f.metadata['help']}", "",
                       f"   Default: {default}.", ""]  # fmt: skip
+    return "\n".join(lines)
+
+
+_LATEX_SYMBOLS = {
+    "mu_x": r"$\mu_x$",
+    "mu_y": r"$\mu_y$",
+    "sigma_x": r"$\sigma_x$",
+    "sigma_y": r"$\sigma_y$",
+    "rho": r"$\rho$",
+    "fraction": r"$f$",
+}
+
+
+def _latex_value(median: float, minus: float, plus: float, fixed: bool) -> str:
+    """``$m^{+p}_{-m}$`` with two significant digits on the smaller error."""
+    if fixed:
+        return f"${median:g}$ (fixed)"
+    smallest = min(abs(minus), abs(plus))
+    decimals = max(0, 1 - int(np.floor(np.log10(smallest)))) if smallest > 0 else 3
+    return f"${median:.{decimals}f}^{{+{plus:.{decimals}f}}}_{{-{minus:.{decimals}f}}}$"
+
+
+def summary_to_latex(summary: pd.DataFrame) -> str:
+    """LaTeX ``tabular`` of :meth:`MixtureConfig.summary`, one column per component."""
+    components = list(dict.fromkeys(summary["component"]))
+    parameters = list(dict.fromkeys(summary["parameter"]))
+    table = summary.set_index(["parameter", "component"])
+    lines = [
+        r"\begin{tabular}{l" + "c" * len(components) + "}",
+        r"\hline",
+        "Parameter & " + " & ".join(components) + r" \\",
+        r"\hline",
+    ]
+    for parameter in parameters:
+        cells = []
+        for component in components:
+            r = table.loc[(parameter, component)]
+            cells.append(_latex_value(r["median"], r["err_minus"], r["err_plus"], bool(r["fixed"])))
+        lines.append(f"{_LATEX_SYMBOLS.get(parameter, parameter)} & " + " & ".join(cells) + r" \\")
+    lines += [r"\hline", r"\end{tabular}", ""]
     return "\n".join(lines)
