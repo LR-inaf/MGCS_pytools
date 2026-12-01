@@ -48,8 +48,9 @@ CATALOG_FILTER = (
     "CSV (*.csv);;Tab separated (*.tsv);;FITS (*.fits);;HDF5 (*.h5 *.hdf5);;All files (*)"
 )
 FIGURE_FORMATS = ("png", "pdf", "svg")
-TABS = ("Overview", "Decontamination", "Spatial distribution", "Reddening map")
+TABS = ("Overview", "Decontamination", "Spatial distribution", "Differential reddening")
 EXPORT_SIZE = (11.0, 9.0)
+EXPORT_SIZES = {"Differential reddening": (17.0, 6.0)}
 THRESHOLD_TABS = {"Decontamination", "Spatial distribution"}
 
 
@@ -235,7 +236,7 @@ class ResultsPage(QWidget):
             "Overview": self._draw_overview,
             "Decontamination": self._draw_decontamination,
             "Spatial distribution": self._draw_spatial,
-            "Reddening map": self._draw_reddening,
+            "Differential reddening": self._draw_reddening,
         }
 
     def _bands(self) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, dict[str, Any]]:
@@ -277,16 +278,24 @@ class ResultsPage(QWidget):
         )  # fmt: skip
 
     def _draw_reddening(self, fig: Figure) -> None:
+        """Reddening map and the CMD before and after the correction."""
         assert self._result is not None
         c = self.config
-        ax = fig.subplots()
+        grid = fig.add_gridspec(1, 3, width_ratios=(1.3, 1, 1))
+        ax = fig.add_subplot(grid[0])
         plotting.plot_reddening_map(
             self._result[c.columns.ra], self._result[c.columns.dec],
             ra0=c.center[0] if c.center else None,
             dec0=c.center[1] if c.center else None, delta_E_B_V=self._result["delta_ebv"], ax=ax,
             frame=c.coordinate_frame, cmap=self.reddening_cmap.currentText(),
         )  # fmt: skip
-        ax.set_title("Differential reddening")
+        ax.set_title("Differential reddening map")
+        b1, b2, _, _, labels = self._bands()
+        plotting.plot_reddening_correction(
+            self._result[c.columns.target_band1], self._result[c.columns.target_band2], b1, b2,
+            axes=(fig.add_subplot(grid[1]), fig.add_subplot(grid[2])), **labels,
+            **self._limits(),
+        )  # fmt: skip
 
     def _on_cmap(self) -> None:
         if self.appearance is not None:
@@ -325,7 +334,7 @@ class ResultsPage(QWidget):
         painters = self._painters()
         with mpl.rc_context(LIGHT_STYLE):  # white background whatever the GUI theme
             for name in TABS:
-                fig = Figure(figsize=EXPORT_SIZE, layout="constrained")
+                fig = Figure(figsize=EXPORT_SIZES.get(name, EXPORT_SIZE), layout="constrained")
                 painters[name](fig)
                 apply_aspect(fig, self.canvases[name].aspect())
                 path = Path(folder) / f"{name.lower().replace(' ', '_')}.{fmt}"

@@ -139,6 +139,11 @@ def test_whole_proper_motion_workflow(qtbot, tmp_path: Path, pm_catalog: Path) -
     assert len(pd.read_csv(results.export_table(tmp_path / "parameters.csv"))) == 12
     catalog = results.export_catalog(tmp_path / "members.csv")
     assert "membership_cluster" in pd.read_csv(catalog).columns
+    results.tabs.setCurrentIndex(3)  # the vector point diagram
+    results.layers["contours"].setChecked(True)
+    results.layers["marginals"].setChecked(False)
+    vpd_axes = results.canvases["Vector point diagram"].figure.axes
+    assert len(vpd_axes) == 2 and vpd_axes[0].patches  # diagram + color bar, with contours
     files = results.export_figures(tmp_path, "png")
     assert len(files) == 4 and all(f.stat().st_size > 0 for f in files)
     chain = results.export_chain(tmp_path / "chain.h5")

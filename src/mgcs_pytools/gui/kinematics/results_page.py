@@ -14,6 +14,7 @@ from matplotlib.figure import Figure
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -53,6 +54,28 @@ from .run_page import MixtureRun
 
 logger = logging.getLogger("mgcs_pytools.gui")
 TABS = ("Traces", "Corner", "Vector point diagram")
+VPD = "Vector point diagram"
+VPD_LAYERS = {
+    "points": ("Points", "The stars of the fit.", True),
+    "membership": (
+        "Membership colors",
+        "Color the stars by their membership to the selected component, with a color bar.",
+        True,
+    ),
+    "marginals": (
+        "Marginal distributions",
+        "Histograms of the data along each axis with the distributions of the components "
+        "(5th-95th percentile bands of the posterior).",
+        True,
+    ),
+    "contours": (
+        "Component contours",
+        "Ellipses at 1, 2 and 3 standard deviations of every component (posterior medians, "
+        "intrinsic dispersions).",
+        False,
+    ),
+}
+"""Layers of the vector point diagram: (label, tooltip, shown by default)."""
 CATALOG_FILTER = (
     "CSV (*.csv);;Tab separated (*.tsv);;FITS (*.fits);;HDF5 (*.h5 *.hdf5);;All files (*)"
 )
@@ -163,7 +186,7 @@ class McmcResultsPage(QWidget):
         for name in TABS:
             canvas = MplCanvas()
             self.canvases[name] = canvas
-            self.tabs.addTab(canvas, name)
+            self.tabs.addTab(self._vpd_page(canvas) if name == VPD else canvas, name)
         self.tabs.currentChanged.connect(lambda _: self._draw_current())
 
         self.export_catalog_button = QPushButton("Export catalog…")
@@ -200,6 +223,31 @@ class McmcResultsPage(QWidget):
         layout.addWidget(self.tabs, stretch=1)
         layout.addLayout(bottom)
         self._set_enabled(False)
+
+    def _vpd_page(self, canvas: MplCanvas) -> QWidget:
+        """The diagram with a row of check boxes for its layers."""
+        self.layers: dict[str, QCheckBox] = {}
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Show:"))
+        for key, (label, tip, checked) in VPD_LAYERS.items():
+            box = QCheckBox(label)
+            box.setToolTip(tip)
+            box.setChecked(checked)
+            box.toggled.connect(self._on_layers)
+            self.layers[key] = box
+            row.addWidget(box)
+        row.addStretch(1)
+        page = QWidget()
+        column = QVBoxLayout(page)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addLayout(row)
+        column.addWidget(canvas, stretch=1)
+        return page
+
+    def _on_layers(self) -> None:
+        self.layers["membership"].setEnabled(self.layers["points"].isChecked())
+        self._drawn.discard(VPD)
+        self._draw_current()
 
     def _set_enabled(self, enabled: bool) -> None:
         for widget in (
@@ -435,6 +483,10 @@ class McmcResultsPage(QWidget):
             component_colors=[component_color(i) for i in range(config.ncomp)],
             vpd_xlabel=config.columns.x, vpd_ylabel=config.columns.y,
             xlim=robust_limits(x), ylim=robust_limits(y), membership_cmap=cmap, fig=fig,
+            show_points=self.layers["points"].isChecked(),
+            show_membership=self.layers["membership"].isChecked(),
+            show_marginals=self.layers["marginals"].isChecked(),
+            show_contours=self.layers["contours"].isChecked(),
         )  # fmt: skip
 
     def refresh_plots(self) -> None:
