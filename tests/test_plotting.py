@@ -202,6 +202,13 @@ def test_vpd_marginal_limits_and_colorbar_position():
     low, high = ax_hx.get_ylim()
     assert 1e-3 < high < 1e2 and high / low == pytest.approx(3e4)  # 4 decades above peak/3
     assert ax_hy.get_xlim() == (low, high)
-    colorbar = fig.axes[-1]
-    vpd_box = ax_vpd.get_position()
-    assert not vpd_box.overlaps(colorbar.get_position())  # not on top of the points
+    fig.canvas.draw()
+    vpd = ax_vpd.get_window_extent()
+    # marginals locked to the diagram: same length as the axes they refer to
+    assert ax_hx.get_window_extent().width == pytest.approx(vpd.width, rel=0.01)
+    assert ax_hy.get_window_extent().height == pytest.approx(vpd.height, rel=0.01)
+    assert ax_vpd.get_aspect() == 1.0
+    # small color bar inside the diagram
+    colorbar = fig.axes[-1].get_window_extent()
+    assert vpd.contains(colorbar.x0, colorbar.y0) and vpd.contains(colorbar.x1, colorbar.y1)
+    assert colorbar.width < 0.4 * vpd.width

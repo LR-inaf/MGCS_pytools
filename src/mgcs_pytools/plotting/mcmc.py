@@ -8,12 +8,15 @@ import numpy as np
 from corner import corner
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
-from matplotlib.gridspec import GridSpec
 from matplotlib.lines import Line2D
+from mpl_toolkits.axes_grid1 import make_axes_locatable
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from numpy.typing import ArrayLike, NDArray
 
-from ._figure import new_figure
+from ._figure import foreground, new_figure
+
+MAX_BAND_SAMPLES = 1000
+"""Chain samples used for the model bands of the VPD marginals (a random subset)."""
 
 
 # ---------------------------------------------------------------------- trace plots
@@ -55,19 +58,22 @@ def traceplots(
     burnin : int, optional
         Number of burn-in draws, drawn with ``colorburnin``. Default is 0.
     labels : sequence of str, optional
-        Labels of the plotted parameters. Default is ``"param <i>"``.
+        Labels of the plotted parameters, written inside each panel. Default is
+        ``"param <i>"``.
     fnt : dict, optional
-        Font keyword arguments of the axis labels. Default is ``{"fontsize": 16}``.
+        Font keyword arguments of labels and ticks. Default is ``{"fontsize": 9}``.
     figsize : tuple of float, optional
         Size of a new figure. Default is (6, 6).
     title : str, optional
         Title of the figure. Default is ``"Trace plots"``.
     color : str, optional
-        Color of the walkers. Default is ``"black"``.
+        Color of the walkers. Default is the text color of the matplotlib style (black by
+        default, light with a dark style).
     colorburnin : str, optional
         Color of the burn-in. Default is ``"salmon"``.
     tickoff : bool, optional
-        Remove the x labels and ticks of the inner panels. Default is False.
+        False shows the step axis on every panel; by default (None or True) only the bottom
+        panel of each column shows it.
     kwargs : dict, optional
         Keyword arguments of :meth:`matplotlib.axes.Axes.plot`.
         Default is ``{"lw": 0.5, "ls": "-"}``.
@@ -95,7 +101,7 @@ def traceplots(
     if len(labels) != n:
         raise ValueError("labels: invalid number of labels")
     burnin = burnin or 0
-    style = {"color": color or "black", "burn": colorburnin or "salmon"}
+    style = {"color": color or foreground(), "burn": colorburnin or "salmon"}
     line_kw = kwargs if kwargs is not None else {"lw": 0.5, "ls": "-"}
 
     fig = new_figure(fig, figsize=figsize or (6, 6), layout=None)
@@ -105,13 +111,23 @@ def traceplots(
         if showdel and delchains is not None:
             dead = chains[:, np.atleast_1d(delchains), prm]
             _draw_walkers(ax, dead, burnin, style["burn"], style["color"], line_kw)
+    font = fnt or {"fontsize": 9}
     for label, ax in zip(labels, axes):
-        ax.set_ylabel(label, **(fnt or {"fontsize": 16}))
-        ax.set_xlabel("draws", **(fnt or {"fontsize": 16}))
+        # name inside the panel: long names do not collide with the neighbors
+        ax.text(0.01, 0.95, label, transform=ax.transAxes, ha="left", va="top", **font)
         ax.set_xlim(0, ndraws)
-    if tickoff:
-        for ax in fig.axes[: n - ncols]:
-            ax.set(xlabel="", xticklabels=[])
+        ax.tick_params(labelsize=font.get("fontsize", 9))
+    # step labels only on the last panel of each column (unless tickoff is False)
+    used = np.zeros(nrows * ncols, dtype=bool)
+    used[:n] = True
+    for column in range(ncols):
+        rows = [r for r in range(nrows) if used[column * nrows + r]]
+        for r in rows:
+            ax = axes[column * nrows + r]
+            if r == rows[-1] or tickoff is False:
+                ax.set_xlabel("step", **font)
+            else:
+                ax.tick_params(labelbottom=False)
     for ax in axes[n:]:
         fig.delaxes(ax)
     fig.suptitle(title, fontsize=2.5 * max(fig.get_size_inches()))
@@ -165,9 +181,12 @@ def plot_corner(
         Figure containing the corner plot.
     """
     labels = list(labels) if labels is not None else [f"C{i + 1}" for i in range(chain.shape[-1])]
+    fig = new_figure(fig, layout=None)
+    if fig.get_layout_engine() is not None:
+        fig.set_layout_engine(None)  # corner places the panels with subplots_adjust
     fig = corner(
         chain, labels=labels, quantiles=list(quantiles), bins=bins, verbose=False,
-        truths=truths, show_titles=True, fig=new_figure(fig, layout=None), **kwargs,
+        truths=truths, show_titles=True, fig=fig, **kwargs,
     )  # fmt: skip
     fig.suptitle(title, fontsize=2.5 * max(fig.get_size_inches()))
     return fig
@@ -328,16 +347,23 @@ def plot_vpd_and_mdist_component(
     if w is None and ncomp > 1:
         w = ch[:, -(ncomp - 1) :].T
 
+    if ch.shape[0] > MAX_BAND_SAMPLES:  # the bands need a few hundred samples, not all
+        keep = np.random.default_rng(0).choice(ch.shape[0], MAX_BAND_SAMPLES, replace=False)
+        ch = ch[keep]
+        w = None if w is None else w[:, keep]
+
     size = (figsize_inches + figsize_wadjust, figsize_inches + figsize_hadjust)
     fig = new_figure(fig, figsize=size, layout=None)
-    gs = GridSpec(4, 4, figure=fig, wspace=0, hspace=0)
-    ax_vpd = fig.add_subplot(gs[1:4, 0:3])
-    ax_hx = fig.add_subplot(gs[0, 0:3])
-    ax_hy = fig.add_subplot(gs[1:4, 3])
+    if fig.get_layout_engine() is not None:
+        fig.set_layout_engine(None)  # the marginals are attached to the VPD axes
+    ax_vpd = fig.add_subplot()
+    ax_vpd.set_aspect("equal", adjustable="box")
+    # marginals locked to the VPD: same length as its axes whatever the figure size
+    divider = make_axes_locatable(ax_vpd)
+    ax_hx = divider.append_axes("top", size="30%", pad=0.08, sharex=ax_vpd)
+    ax_hy = divider.append_axes("right", size="30%", pad=0.08, sharey=ax_vpd)
 
-    corner_ax = fig.add_subplot(gs[0, 3])  # empty corner: holds the color bar
-    corner_ax.axis("off")
-    _draw_vpd(fig, ax_vpd, corner_ax, x, y, membership, xerror, yerror, membership_cmap)
+    _draw_vpd(fig, ax_vpd, x, y, membership, xerror, yerror, membership_cmap)
     if xlim is not None:
         ax_vpd.set_xlim(xlim)
     if ylim is not None:
@@ -349,15 +375,17 @@ def plot_vpd_and_mdist_component(
     handles = [Line2D([0], [0], color=c, lw=2.0) for c in colors] + [
         Line2D([0], [0], color="gray", lw=2.0)
     ]
-    ax_hx.legend(handles, labels + ["SUM"], loc="upper left", ncols=2, frameon=False)
+    ax_hx.legend(handles, labels + ["SUM"], loc="upper left", ncols=2, frameon=False, fontsize=8)
 
-    ax_vpd.set(aspect="equal", xlabel=vpd_xlabel, ylabel=vpd_ylabel)
+    ax_vpd.set(xlabel=vpd_xlabel, ylabel=vpd_ylabel)
     # PDF range from the highest curve: 4 decades on a log scale
     pdf_range = (peak * 1e-4, peak * 3) if hist_scale == "log" else (0.0, peak * 1.1)
-    ax_hx.set(ylabel="PDF", xticks=[], xlim=ax_vpd.get_xlim(), yscale=hist_scale)
+    ax_hx.set(ylabel="PDF", yscale=hist_scale)
     ax_hx.set_ylim(pdf_range)
-    ax_hy.set(xlabel="PDF", yticks=[], ylim=ax_vpd.get_ylim(), xscale=hist_scale)
+    ax_hx.tick_params(labelbottom=False)
+    ax_hy.set(xlabel="PDF", xscale=hist_scale)
     ax_hy.set_xlim(pdf_range)
+    ax_hy.tick_params(labelleft=False)
     for ax in (ax_vpd, ax_hx, ax_hy):
         ax.tick_params(which="both", direction="in")
     return fig
@@ -366,7 +394,6 @@ def plot_vpd_and_mdist_component(
 def _draw_vpd(
     fig: Figure,
     ax: Axes,
-    corner_ax: Axes,
     x: NDArray,
     y: NDArray,
     membership: ArrayLike | None,
@@ -380,16 +407,21 @@ def _draw_vpd(
             x, y, xerr=xerror, yerr=yerror, fmt="ok", capsize=1.5, elinewidth=1.0, ms=0.0,
             alpha=0.1,
         )  # fmt: skip
+    edge = foreground()  # black on light backgrounds, light on dark ones
     if membership is None:
-        ax.scatter(x, y, s=15, c="black", zorder=10)
+        ax.scatter(x, y, s=15, c=edge, zorder=10)
         return
     sc = ax.scatter(
-        x, y, s=15, lw=0.5, edgecolor="black", c=np.asarray(membership), cmap=cmap, vmin=0,
+        x, y, s=15, lw=0.4, edgecolor=edge, c=np.asarray(membership), cmap=cmap, vmin=0,
         vmax=1, zorder=10,
     )  # fmt: skip
-    cax = inset_axes(corner_ax, width="80%", height="10%", loc="center")
-    cbar = fig.colorbar(sc, cax=cax, orientation="horizontal", label="membership")
-    cbar.ax.tick_params(labelsize=8)
+    # small color bar inside the diagram, as in the MGCS papers
+    cax = inset_axes(ax, width="30%", height="3%", loc="upper left", borderpad=1.5)
+    cbar = fig.colorbar(sc, cax=cax, orientation="horizontal", ticks=[0, 0.5, 1])
+    cbar.set_label("membership", fontsize=8)
+    cax.xaxis.set_label_position("top")  # keep the label off the points below
+    cbar.ax.tick_params(labelsize=7)
+    cax.set_zorder(20)
 
 
 def _draw_marginals(
@@ -433,7 +465,7 @@ def _draw_marginals(
         "color": "gray",
         "histtype": "stepfilled",
         "linewidth": 1.5,
-        "edgecolor": "black",
+        "edgecolor": foreground(),
     }
     counts_x, *_ = ax_hx.hist(x, **hist_kw)
     counts_y, *_ = ax_hy.hist(y, orientation="horizontal", **hist_kw)
