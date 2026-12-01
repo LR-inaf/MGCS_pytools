@@ -5,9 +5,11 @@ Proper motions 4. Results
 
 .. figure:: /_static/images/gui/vpd_results.png
    :width: 100%
-   :alt: Results step: VPD colored by the cluster membership with the marginal distributions.
+   :alt: Results step: VPD colored by the cluster membership, with component contours and
+         marginal distributions.
 
-   NGC 6749: VPD colored by the membership to the cluster component.
+   NGC 6749: VPD colored by the membership to the cluster, with the 1σ, 2σ and 3σ
+   contours of the two components.
 
 **Burn-in** and **Thin** select the posterior samples; changing them recomputes the
 results. The line below reports the autocorrelation time of the chain: emcee recommends a
@@ -28,8 +30,12 @@ Traces
 Corner
    Posterior of the free parameters and of the fraction of the chosen component.
 Vector point diagram
-   Stars colored by the membership (colormap chosen above the plots), with the marginal
-   distributions of the data and of the components, locked to the diagram axes.
+   Its layers are switched on and off above the plot: the **points**, their **membership
+   colors** (colormap chosen above the tabs) with a color bar, the **marginal
+   distributions** of the data and of the components (locked to the diagram axes), and the
+   **component contours**, ellipses at 1, 2 and 3 standard deviations of the intrinsic
+   distribution of every component (posterior medians). The exported figure uses the same
+   layers.
 
 .. figure:: /_static/images/gui/vpd_results_parameters.png
    :width: 100%

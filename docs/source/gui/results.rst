@@ -26,12 +26,19 @@ Decontamination
    Target, members, rejected stars and parallel field at the chosen threshold.
 Spatial distribution
    Positions of the rejected stars and of the members.
-Reddening map
-   Differential reddening ΔE(B−V) of the stars on the sky.
+Differential reddening
+   Map of the differential reddening ΔE(B−V) on the sky, next to the CMD before and after
+   the correction: the sequences should become narrower.
 
 The CMDs show the reddening-corrected magnitudes. The colormaps of the membership and of
 the reddening map are chosen above the plots; the **Aspect** menu of each plot is
 described in the :ref:`user guide <gui-guide>`.
+
+.. figure:: /_static/images/gui/results_reddening.png
+   :width: 100%
+   :alt: Differential reddening tab: map and CMD before and after the correction.
+
+   NGC 6749: differential reddening map, observed CMD and corrected CMD.
 
 .. figure:: /_static/images/gui/results_decontamination.png
    :width: 100%
