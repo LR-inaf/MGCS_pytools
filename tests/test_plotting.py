@@ -212,3 +212,37 @@ def test_vpd_marginal_limits_and_colorbar_position():
     colorbar = fig.axes[-1].get_window_extent()
     assert vpd.contains(colorbar.x0, colorbar.y0) and vpd.contains(colorbar.x1, colorbar.y1)
     assert colorbar.width < 0.4 * vpd.width
+
+
+def test_reddening_correction_shares_the_cmd_axes(cmd_data):
+    from mgcs_pytools.plotting import plot_reddening_correction
+
+    d = cmd_data
+    fig = plot_reddening_correction(d["bt"], d["vt"], d["bt"] - 0.1, d["vt"] - 0.05, xlim=(0, 2))
+    observed, corrected = fig.axes
+    assert observed.get_title() == "Observed" and "Corrected" in corrected.get_title()
+    assert corrected.get_xlim() == (0, 2) and corrected.yaxis_inverted()
+    figure = Figure()
+    axes = figure.subplots(1, 3)
+    plot_reddening_correction(d["bt"], d["vt"], d["bt"], d["vt"], axes=(axes[1], axes[2]))
+    assert axes[0].get_title() == "" and axes[2].get_shared_y_axes().joined(axes[1], axes[2])
+
+
+def test_vpd_layers_can_be_switched_off():
+    from matplotlib.collections import PathCollection
+    from matplotlib.patches import Ellipse
+
+    rng = np.random.default_rng(2)
+    x, y, p = rng.normal(0, 1, 200), rng.normal(0, 1, 200), rng.uniform(0, 1, 200)
+    chain = _two_component_chain()
+    fig = plot_vpd_and_mdist_component(x, y, chain, membership=p, ncomp=2, show_contours=True)
+    vpd = fig.axes[0]
+    assert sum(isinstance(a, Ellipse) for a in vpd.patches) == 6  # 3 levels x 2 components
+    only_contours = plot_vpd_and_mdist_component(
+        x, y, chain, membership=p, ncomp=2, show_points=False, show_marginals=False,
+        show_contours=True,
+    )  # fmt: skip
+    assert len(only_contours.axes) == 1
+    assert not any(isinstance(c, PathCollection) for c in only_contours.axes[0].collections)
+    plain = plot_vpd_and_mdist_component(x, y, chain, membership=p, ncomp=2, show_membership=False)
+    assert len(plain.axes) == 3  # diagram and marginals, no color bar

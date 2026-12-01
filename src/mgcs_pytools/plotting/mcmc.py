@@ -9,6 +9,7 @@ from corner import corner
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
+from matplotlib.patches import Ellipse
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 from numpy.typing import ArrayLike, NDArray
@@ -273,12 +274,19 @@ def plot_vpd_and_mdist_component(
     component_colors: Sequence[Any] | None = None,
     hist_scale: str = "log",
     fig: Figure | None = None,
+    show_points: bool = True,
+    show_membership: bool = True,
+    show_marginals: bool = True,
+    show_contours: bool = False,
+    rhopar: int = 4,
+    contour_sigmas: Sequence[float] = (1.0, 2.0, 3.0),
 ) -> Figure:
     """Vector point diagram with the marginal distributions of the mixture components.
 
     The central panel shows the points (optionally colored by membership, with error
-    bars); the side panels show the histograms of the data and the 5th-95th percentile
-    bands of each component and of their sum, computed from the MCMC chain.
+    bars) and, optionally, the contours of every component; the side panels show the
+    histograms of the data and the 5th-95th percentile bands of each component and of
+    their sum, computed from the MCMC chain. Each layer can be switched off.
 
     Parameters
     ----------
@@ -318,6 +326,22 @@ def plot_vpd_and_mdist_component(
         Scale of the marginal PDF axes. Default is ``"log"``.
     fig : matplotlib.figure.Figure, optional
         Empty figure to draw on. Default is None (new figure).
+    show_points : bool, optional
+        Draw the stars. Default is True.
+    show_membership : bool, optional
+        Color the stars by ``membership`` and show its color bar (when given). Default is
+        True.
+    show_marginals : bool, optional
+        Draw the side panels with the histograms and the model distributions. Default is
+        True.
+    show_contours : bool, optional
+        Draw the contours of every component: ellipses at ``contour_sigmas`` standard
+        deviations of the intrinsic distribution, from the posterior medians. Default is
+        False.
+    rhopar : int, optional
+        Column of the first component's correlation coefficient in ``ch``. Default is 4.
+    contour_sigmas : sequence of float, optional
+        Levels of the contours, in standard deviations. Default is (1, 2, 3).
 
     Returns
     -------
@@ -347,6 +371,7 @@ def plot_vpd_and_mdist_component(
     if w is None and ncomp > 1:
         w = ch[:, -(ncomp - 1) :].T
 
+    medians = np.median(ch, axis=0)  # contours: from all the samples, before subsampling
     if ch.shape[0] > MAX_BAND_SAMPLES:  # the bands need a few hundred samples, not all
         keep = np.random.default_rng(0).choice(ch.shape[0], MAX_BAND_SAMPLES, replace=False)
         ch = ch[keep]
@@ -358,16 +383,37 @@ def plot_vpd_and_mdist_component(
         fig.set_layout_engine(None)  # the marginals are attached to the VPD axes
     ax_vpd = fig.add_subplot()
     ax_vpd.set_aspect("equal", adjustable="box")
-    # marginals locked to the VPD: same length as its axes whatever the figure size
-    divider = make_axes_locatable(ax_vpd)
-    ax_hx = divider.append_axes("top", size="30%", pad=0.08, sharex=ax_vpd)
-    ax_hy = divider.append_axes("right", size="30%", pad=0.08, sharey=ax_vpd)
+    if show_marginals:
+        # marginals locked to the VPD: same length as its axes whatever the figure size
+        divider = make_axes_locatable(ax_vpd)
+        ax_hx = divider.append_axes("top", size="30%", pad=0.08, sharex=ax_vpd)
+        ax_hy = divider.append_axes("right", size="30%", pad=0.08, sharey=ax_vpd)
 
-    _draw_vpd(fig, ax_vpd, x, y, membership, xerror, yerror, membership_cmap)
+    if show_points:
+        shown = membership if show_membership else None
+        _draw_vpd(fig, ax_vpd, x, y, shown, xerror, yerror, membership_cmap)
+    else:
+        ax_vpd.update_datalim(np.column_stack((x, y)))  # same limits as with the points
+        ax_vpd.autoscale_view()
+    if show_contours:
+        for i, color in enumerate(colors):
+            offset = i * par_per_comp
+            mean = medians[[muxpar + offset, muypar + offset]]
+            sigma = medians[[sigxpar + offset, sigypar + offset]]
+            rho = float(medians[rhopar + offset])
+            _draw_component_contours(ax_vpd, mean, sigma, rho, color, contour_sigmas)
     if xlim is not None:
         ax_vpd.set_xlim(xlim)
     if ylim is not None:
         ax_vpd.set_ylim(ylim)
+    ax_vpd.set(xlabel=vpd_xlabel, ylabel=vpd_ylabel)
+    ax_vpd.tick_params(which="both", direction="in")
+    if not show_marginals:
+        if show_contours:
+            handles = [Line2D([0], [0], color=c, lw=2.0) for c in colors]
+            ax_vpd.legend(handles, labels, loc="lower right", fontsize=8)
+        return fig
+
     columns = (muxpar, muypar, sigxpar, sigypar)
     peak = _draw_marginals(
         ax_hx, ax_hy, x, y, ch, ncomp, par_per_comp, w, columns, (xerror, yerror), colors
@@ -377,7 +423,6 @@ def plot_vpd_and_mdist_component(
     ]
     ax_hx.legend(handles, labels + ["SUM"], loc="upper left", ncols=2, frameon=False, fontsize=8)
 
-    ax_vpd.set(xlabel=vpd_xlabel, ylabel=vpd_ylabel)
     # PDF range from the highest curve: 4 decades on a log scale
     pdf_range = (peak * 1e-4, peak * 3) if hist_scale == "log" else (0.0, peak * 1.1)
     ax_hx.set(ylabel="PDF", yscale=hist_scale)
@@ -386,9 +431,33 @@ def plot_vpd_and_mdist_component(
     ax_hy.set(xlabel="PDF", xscale=hist_scale)
     ax_hy.set_xlim(pdf_range)
     ax_hy.tick_params(labelleft=False)
-    for ax in (ax_vpd, ax_hx, ax_hy):
+    for ax in (ax_hx, ax_hy):
         ax.tick_params(which="both", direction="in")
     return fig
+
+
+def _draw_component_contours(
+    ax: Axes,
+    mean: NDArray,
+    sigma: NDArray,
+    rho: float,
+    color: Any,
+    sigmas: Sequence[float],
+) -> None:
+    """Ellipses of a bivariate Gaussian at the given numbers of standard deviations."""
+    covariance = rho * sigma[0] * sigma[1]
+    cov = np.array([[sigma[0] ** 2, covariance], [covariance, sigma[1] ** 2]])
+    values, vectors = np.linalg.eigh(cov)
+    angle = float(np.degrees(np.arctan2(vectors[1, -1], vectors[0, -1])))
+    major, minor = np.sqrt(np.clip(values[::-1], 0, None))
+    styles = ("-", "--", ":", "-.")
+    for k, n in enumerate(sigmas):
+        ellipse = Ellipse(
+            (float(mean[0]), float(mean[1])), 2 * n * major, 2 * n * minor, angle=angle,
+            fill=False, ec=color, lw=2.0 if k == 0 else 1.5, ls=styles[k % len(styles)],
+            zorder=15,
+        )  # fmt: skip
+        ax.add_patch(ellipse)
 
 
 def _draw_vpd(
