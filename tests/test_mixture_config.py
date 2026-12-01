@@ -8,6 +8,7 @@ import pytest
 from mgcs_pytools.mcmc import (
     ComponentPrior,
     MCMCEnsembleSampler,
+    MCMCProgress,
     MixtureConfig,
     VPDColumns,
     load_chain,
@@ -44,7 +45,8 @@ def test_layout_of_the_parameters() -> None:
     three.components[1].isotropic = True
     fixed = three.fix_params()
     assert fixed is not None and fixed[4] == 0 and np.isnan(fixed).sum() == 16
-    assert three.lnk_params().tolist() == [[7, 8]]
+    links = three.lnk_params()
+    assert links is not None and links.tolist() == [[7, 8]]
 
 
 def test_validation_messages() -> None:
@@ -91,7 +93,7 @@ def test_seeded_run_is_reproducible_and_recovers_the_cluster() -> None:
 def test_stop_keeps_the_steps_done_and_reports_progress() -> None:
     config = _config(seed=1)
     sampler = MCMCEnsembleSampler(**config.sampler_kwargs(_vpd()))
-    reports = []
+    reports: list[MCMCProgress] = []
     calls = {"n": 0}
 
     def stop() -> bool:
