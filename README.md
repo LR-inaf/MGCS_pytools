@@ -6,7 +6,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
-[![Version](https://img.shields.io/badge/version-0.3.0-green.svg)](https://github.com/LR-inaf/MGCS_pytools)
+[![Version](https://img.shields.io/badge/version-0.4.0b1-orange.svg)](https://github.com/LR-inaf/MGCS_pytools)
 
 `MGCS_pytools` is a professional Python library providing vectorized and JIT-accelerated statistical tools for kinematic proper motion analysis, adaptive Voronoi Color-Magnitude Diagram (CMD) decontamination, and iterative differential reddening correction, developed for the *Missing Globular Cluster Survey* (MGCS) HST Treasury program.
 

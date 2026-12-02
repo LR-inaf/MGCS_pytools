@@ -28,7 +28,7 @@ from typing import Any
 
 from . import io, mcmc, plotting, statistical_membership, utils
 
-__version__ = "0.3.0"
+__version__ = "0.4.0b1"
 
 __all__ = [
     "io",
