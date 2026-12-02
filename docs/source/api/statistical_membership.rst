@@ -34,6 +34,7 @@ Statistical Membership Decontamination
 --------------------------------------
 .. autofunction:: mgcs_pytools.statistical_membership.compute_statistical_membership
 .. autoclass:: mgcs_pytools.statistical_membership.ProgressReport
+.. autoclass:: mgcs_pytools.statistical_membership.GroupGrid
 .. autoexception:: mgcs_pytools.statistical_membership.PipelineCancelled
 
 Spatial Grouping and Coordinates

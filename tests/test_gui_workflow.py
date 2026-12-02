@@ -225,7 +225,28 @@ def test_main_window_runs_the_whole_workflow(qtbot, tmp_path: Path, catalogs) ->
     qtbot.waitUntil(lambda: "viridis" in overview_cmaps(), timeout=TIMEOUT)
     results.canvases["Overview"].set_aspect("equal")
     files = results.export_figures(tmp_path, "png")
-    assert len(files) == 4 and all(f.stat().st_size > 0 for f in files)
+    assert len(files) == 5 and all(f.stat().st_size > 0 for f in files)
+
+    # regions and grids of the last iteration
+    diagnostics = window.run_page.diagnostics
+    assert diagnostics.iteration == 2 and len(diagnostics.regions) > 1
+    assert set(diagnostics.grids) == set(range(len(diagnostics.regions)))
+    assert results.region_table.rowCount() == len(diagnostics.regions)
+    cells = [results.region_table.item(r, 2) for r in range(results.region_table.rowCount())]
+    total = sum(int(c.text().replace(",", "")) for c in cells if c is not None)
+    assert total == 2700  # every target star is in one region
+    results.tabs.setCurrentIndex(4)
+    results.region_combo.setCurrentIndex(1)
+    regions_figure = results.canvases["Regions and grids"].figure
+    assert len(regions_figure.axes) >= 3
+    assert any("in region 2" in ax.get_title() for ax in regions_figure.axes)
+    # live plots of the run: maps, corrected CMD and convergence of the last iteration
+    titles = [ax.get_title() for ax in window.run_page.canvas.figure.axes]
+    assert "Added in iteration 2" in titles and "Convergence" in titles
+    # what one more iteration would add, computed in the background after the run
+    qtbot.waitUntil(lambda: window.run_page._residual is not None, timeout=60_000)
+    titles = [ax.get_title() for ax in window.run_page.canvas.figure.axes]
+    assert "Would be added in iteration 3" in titles
     results.only_members.setChecked(True)
     written = results.export_catalog(tmp_path / "members.fits")
     assert written.exists()
@@ -251,3 +272,34 @@ def test_run_can_be_stopped(qtbot, catalogs) -> None:
     page.stop()
     qtbot.waitUntil(lambda: not page.is_running(), timeout=120_000)
     assert page.status.text() == "Analysis stopped."
+
+
+def test_data_page_warns_about_huge_errors() -> None:
+    from mgcs_pytools.gui.pages.data_page import _error_warnings
+
+    errors = [0.02] * 100 + [10.0] * 20 + [1.5, 3.0]
+    df = pd.DataFrame({"e1": errors, "e2": 0.02})
+    issues = _error_warnings(df, ["e1", "e2"])
+    assert len(issues) == 1 and issues[0].severity == "warning"
+    assert "22 target stars have e1 >= 1 mag (20 equal to 10" in issues[0].message
+    assert "'e1 < 1'" in issues[0].message
+
+
+def test_warning_text_is_not_cut_by_html(qtbot, tmp_path: Path) -> None:
+    df = pd.DataFrame(
+        {"ra": [1.0, 1.1, 1.2] * 5, "dec": [2.0, 2.1, 2.2] * 5, "m1": 20.0, "m2": 19.0,
+         "e": [0.01, 0.01, 10.0] * 5}
+    )  # fmt: skip
+    path = tmp_path / "cat.csv"
+    df.to_csv(path, index=False)
+    page = DataPage()
+    qtbot.addWidget(page)
+    page.target.open_file(str(path))
+    page.parallel.open_file(str(path))
+    qtbot.waitUntil(lambda: page.parallel.selected() is not None, timeout=TIMEOUT)
+    page.set_column_mapping(
+        ColumnMapping(ra="ra", dec="dec", target_band1="m1", target_band2="m2",
+                      target_err1="e", target_err2="e", field_band1="m1", field_band2="m2")
+    )  # fmt: skip
+    page._validate()
+    assert "e &lt; 1" in page.issues.text()  # escaped, so the label shows the whole text

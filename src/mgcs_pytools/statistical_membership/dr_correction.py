@@ -8,7 +8,7 @@ reddening of each star.
 
 import logging
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 import matplotlib.pyplot as plt
@@ -438,6 +438,10 @@ class DifferentialReddeningResult:
         Fiducial line of the reference stars in the rotated CMD.
     n_reference : int
         Number of reference stars inside the ROI.
+    abscissa, ordinate : NDArray
+        Rotated CMD of all the stars (before the correction), where the ROI is drawn.
+    reference_index : NDArray
+        Positions (rows of the input DataFrame) of the reference stars.
     """
 
     band1: NDArray
@@ -448,6 +452,9 @@ class DifferentialReddeningResult:
     roi: Polygon
     fiducial: FiducialLine
     n_reference: int
+    abscissa: NDArray = field(default_factory=lambda: np.empty(0))
+    ordinate: NDArray = field(default_factory=lambda: np.empty(0))
+    reference_index: NDArray = field(default_factory=lambda: np.empty(0, dtype=int))
 
 
 def _nearest_reference_stars(points: NDArray, ref_index: NDArray, n_ref: int) -> NDArray:
@@ -703,6 +710,9 @@ def differential_reddening(
         roi=poli,
         fiducial=fiducial,
         n_reference=len(ms_ord),
+        abscissa=abscissa,
+        ordinate=ordinate,
+        reference_index=ref_index,
     )
 
 

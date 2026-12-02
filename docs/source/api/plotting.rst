@@ -24,10 +24,12 @@ Reddening & Spatial Maps
 ------------------------
 .. autofunction:: mgcs_pytools.plotting.plot_reddening_map
 .. autofunction:: mgcs_pytools.plotting.sky_offsets
+.. autofunction:: mgcs_pytools.plotting.plot_spatial_regions
 
 Voronoi Grids
 -------------
 .. autofunction:: mgcs_pytools.plotting.plot_voronoi_grid
+.. autofunction:: mgcs_pytools.plotting.plot_region_grid
 .. autofunction:: mgcs_pytools.plotting.plot_cmd_and_vorgrid
 .. autofunction:: mgcs_pytools.plotting.show_cmds_with_voronoi
 

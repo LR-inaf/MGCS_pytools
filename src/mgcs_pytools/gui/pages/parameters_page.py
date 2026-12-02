@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html
 from dataclasses import fields
 
 import pandas as pd
@@ -330,7 +331,7 @@ class ParametersPage(QWidget):
         issues = self.issues_list()
         lines = [
             f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>"
-            f"• {i.message}</span>"
+            f"• {html.escape(i.message)}</span>"
             for i in issues
         ]
         self.issues.setText(

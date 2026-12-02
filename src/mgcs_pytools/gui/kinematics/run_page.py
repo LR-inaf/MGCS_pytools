@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html
 import logging
 import threading
 import time
@@ -174,7 +175,7 @@ class McmcRunPage(QWidget):
         self.issues.setText(
             "<br>".join(
                 f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>"
-                f"• {i.message}</span>"
+                f"• {html.escape(i.message)}</span>"
                 for i in issues
             )
         )

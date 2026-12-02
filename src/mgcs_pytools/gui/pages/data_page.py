@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 from dataclasses import fields
 
 import numpy as np
@@ -190,7 +191,7 @@ class DataPage(QWidget):
         issues = self.issues_list()
         errors = [i for i in issues if i.severity == "error"]
         lines = [
-            f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>• {i.message}</span>"
+            f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>• {html.escape(i.message)}</span>"
             for i in issues
         ]
         self.issues.setText(
@@ -216,6 +217,7 @@ class DataPage(QWidget):
         issues += _nan_warnings(target, mapping.target_columns(), "target")
         issues += _nan_warnings(parallel, mapping.field_columns(), "parallel field")
         issues += _sentinel_warnings(target, [mapping.target_band1, mapping.target_band2], "target")
+        issues += _error_warnings(target, [mapping.target_err1, mapping.target_err2])
         issues += _sentinel_warnings(
             parallel, [mapping.field_band1, mapping.field_band2], "parallel field"
         )
@@ -320,8 +322,44 @@ def _columns(df: pd.DataFrame | None) -> list[str]:
     return [] if df is None else [str(c) for c in df.columns]
 
 
+LARGE_ERROR = 1.0
+"""Photometric errors at or above this value [mag] make a magnitude unusable."""
+
 SENTINEL_MAGNITUDE = 90.0
 """Magnitudes at or above this value (or exactly 0) are usually missing-value codes."""
+
+
+def _error_warnings(df: pd.DataFrame, columns: list[str]) -> list[ValidationIssue]:
+    """Warn about photometric errors of 1 mag or more, often missing-value codes.
+
+    When several Voronoi grids are averaged the magnitudes are perturbed with their
+    errors: such stars land at random positions of the CMD and get a meaningless
+    membership.
+    """
+    issues = []
+    for column in columns:
+        if column not in df.columns:
+            continue
+        errors = pd.to_numeric(df[column], errors="coerce")
+        large = errors[errors >= LARGE_ERROR]
+        if large.empty:
+            continue
+        message = f"{len(large):,} target stars have {column} >= {LARGE_ERROR:g} mag"
+        counts = large.value_counts()
+        if counts.iloc[0] >= max(10, 0.1 * len(large)):  # one repeated value: a code
+            message += (
+                f" ({counts.iloc[0]:,} equal to {counts.index[0]:g}, probably a missing-value code)"
+            )
+        issues.append(
+            ValidationIssue(
+                "columns",
+                message + ". With more than one Voronoi grid their magnitudes are perturbed by "
+                "these errors and their membership becomes meaningless: exclude them with "
+                f"the row selection, e.g. '{column} < {LARGE_ERROR:g}'.",
+                severity="warning",
+            )
+        )
+    return issues
 
 
 def _sentinel_warnings(df: pd.DataFrame, bands: list[str], name: str) -> list[ValidationIssue]:

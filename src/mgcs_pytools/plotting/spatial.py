@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 from matplotlib.axes import Axes
 from matplotlib.figure import Figure
+from matplotlib.patches import PathPatch
+from matplotlib.path import Path
 from numpy.typing import ArrayLike, NDArray
 
 from ..statistical_membership.coordinates import frame_center
-from ._figure import as_array, axes_or_new
+from ._figure import as_array, axes_or_new, foreground
 
 
 def sky_offsets(
@@ -139,3 +141,74 @@ def _color_limits(
     vmax = float(np.nanmax(np.abs(values))) if values.size else 0.0
     vmax = vmax if vmax > 0 else 1e-6
     return -vmax, vmax
+
+
+def plot_spatial_regions(
+    xi: ArrayLike,
+    eta: ArrayLike,
+    regions: Sequence[Any],
+    highlight: int | None = None,
+    frame: str = "sky",
+    ax: Axes | None = None,
+) -> Figure:
+    """Concentric spatial regions of the decontamination, over the target stars.
+
+    Parameters
+    ----------
+    xi, eta : array-like
+        Tangent-plane coordinates of the target stars [arcsec] (see
+        :func:`mgcs_pytools.statistical_membership.membership.project_catalog`).
+    regions : sequence of shapely.Polygon
+        The regions on the same plane, as returned by
+        :func:`~mgcs_pytools.statistical_membership.spatial_groupby` (``subfovs``).
+    highlight : int or None, optional
+        Index of a region to fill. Default is None.
+    frame : {"sky", "tangent", "detector"}, optional
+        Frame of the input coordinates: for sky coordinates East is to the left. Default
+        is ``"sky"``.
+    ax : matplotlib.axes.Axes, optional
+        Axes to plot on. If None, a new figure is created.
+
+    Returns
+    -------
+    matplotlib.figure.Figure
+        Figure containing the map.
+    """
+    fig, ax = axes_or_new(ax, figsize=(7, 7))
+    ax.scatter(as_array(xi), as_array(eta), s=1, lw=0, color=foreground(), alpha=0.25)
+    for i, region in enumerate(regions):
+        selected = i == highlight
+        for part in getattr(region, "geoms", [region]):
+            rings = [part.exterior, *part.interiors]
+            if selected:
+                ax.add_patch(PathPatch(_polygon_path(part), fc="tab:orange", ec="none", alpha=0.35))
+            for ring in rings:
+                x, y = np.asarray(ring.coords).T
+                ax.plot(x, y, color="tab:orange" if selected else "0.5", lw=2 if selected else 1)
+        point = region.representative_point()
+        ax.text(
+            point.x, point.y, str(i + 1), ha="center", va="center", fontsize=9,
+            fontweight="bold" if selected else "normal", color=foreground(),
+        )  # fmt: skip
+    labels = {"xlabel": r"$\xi$ [arcsec]", "ylabel": r"$\eta$ [arcsec]"}
+    if frame == "sky":
+        labels = {
+            "xlabel": r"$\Delta\alpha\,\cos\delta$ [arcsec]",
+            "ylabel": r"$\Delta\delta$ [arcsec]",
+        }
+    ax.set(aspect="equal", title="Spatial regions", **labels)
+    if frame == "sky" and not ax.xaxis_inverted():
+        ax.invert_xaxis()
+    return fig
+
+
+def _polygon_path(polygon: Any) -> Path:
+    """Matplotlib path of a shapely polygon, holes included."""
+    rings = [np.asarray(polygon.exterior.coords)] + [
+        np.asarray(r.coords) for r in polygon.interiors
+    ]
+    vertices = np.concatenate(rings)
+    codes = np.concatenate(
+        [[Path.MOVETO] + [Path.LINETO] * (len(r) - 2) + [Path.CLOSEPOLY] for r in rings]
+    )
+    return Path(vertices, codes)

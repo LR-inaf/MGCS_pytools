@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import html
 from typing import Any
 
 import matplotlib as mpl
@@ -277,7 +278,7 @@ class ModelPage(QWidget):
     def _show_issues(self) -> None:
         lines = [
             f"<span style='color:{'#c62828' if i.severity == 'error' else '#b36b00'}'>"
-            f"• {i.message}</span>"
+            f"• {html.escape(i.message)}</span>"
             for i in self.issues_list()
         ]
         config = self.config()

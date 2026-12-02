@@ -29,6 +29,8 @@ Spatial distribution
 Differential reddening
    Map of the differential reddening ΔE(B−V) on the sky, next to the CMD before and after
    the correction: the sequences should become narrower.
+Regions and grids
+   How the decontamination worked, from the last iteration (see below).
 
 The CMDs show the reddening-corrected magnitudes. The colormaps of the membership and of
 the reddening map are chosen above the plots; the **Aspect** menu of each plot is
@@ -45,6 +47,40 @@ described in the :ref:`user guide <gui-guide>`.
    :alt: Results step, decontamination tab.
 
    Decontamination of NGC 6749 at the 0.6 membership threshold.
+
+Regions and grids
+-----------------
+
+.. figure:: /_static/images/gui/results_regions.png
+   :width: 100%
+   :alt: Regions and grids tab: spatial regions, Voronoi grid of a region, reference stars.
+
+   NGC 6749: the seven regions, the Voronoi grid of the central one and the reference
+   stars of the last iteration.
+
+This tab shows the internals of the last iteration, to check or explain the result:
+
+Spatial regions
+   The concentric regions on the sky, each expected to contain the same number of
+   parallel-field stars (:ref:`param-minstars`). Choose one in **Region**, in the table or
+   by clicking it on the map.
+Voronoi grid
+   The CMD of the selected region (corrected magnitudes) with its Voronoi cells, colored
+   by the expected number of field stars divided by the target stars of the cell: dark
+   cells are almost free of field stars, at 1 and above all their stars are removed.
+   **Parallel-field stars** overlays the field. When several grids are averaged
+   (:ref:`param-grid`), one of them is shown, built on the magnitudes perturbed with their
+   errors.
+Reference stars
+   The rotated CMD of the last reddening correction, with the region of interest and the
+   fiducial line. The reference stars (likely members in the region of interest) are
+   shared by the whole field: every star is corrected with its nearest ones on the sky,
+   so the stars of a region rely mostly on the references inside it, shown in orange; the
+   others are faded.
+
+The table lists, for every region, its area, the target stars, the expected field stars,
+the Voronoi cells and the mean membership: regions with few stars or many cells per star
+stand out.
 
 Exports
 -------
