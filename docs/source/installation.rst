@@ -14,13 +14,19 @@ You can install the stable release from PyPI:
 
    pip install mgcs-pytools
 
+The graphical interface is in beta: install the beta release, with the GUI, with
+
+.. code-block:: bash
+
+   pip install --pre "mgcs-pytools[gui]"
+
 Installing from a Local Wheel
 -----------------------------
 When installing from a pre-built wheel (which includes the offline HTML documentation):
 
 .. code-block:: bash
 
-   pip install dist/mgcs_pytools-0.3.0-py3-none-any.whl
+   pip install dist/mgcs_pytools-0.4.0b1-py3-none-any.whl
 
 Optional Dependencies
 ---------------------
