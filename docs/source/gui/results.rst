@@ -53,10 +53,10 @@ Regions and grids
 
 .. figure:: /_static/images/gui/results_regions.png
    :width: 100%
-   :alt: Regions and grids tab: spatial regions, Voronoi grid of a region, reference stars.
+   :alt: Regions and grids tab: spatial regions, Voronoi grid of region 1, reference stars with those of region 1 in orange.
 
    NGC 6749: the seven regions, the Voronoi grid of the central one and the reference
-   stars of the last iteration.
+   stars of the last iteration, those of the central region in orange.
 
 This tab shows the internals of the last iteration, to check or explain the result:
 
