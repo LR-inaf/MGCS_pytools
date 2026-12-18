@@ -102,6 +102,7 @@ class McmcRunPage(QWidget):
         self._worker: FunctionWorker | None = None
         self._stop = threading.Event()
         self._trace: list[NDArray] = []
+        self._trace_config = MixtureConfig()  # model of the run that produced the trace
         self._elapsed = QElapsedTimer()
         self._last_draw = QElapsedTimer()
         self._clock = QTimer(self, interval=1000)
@@ -195,6 +196,7 @@ class McmcRunPage(QWidget):
             return
         self._stop.clear()
         self._trace = []
+        self._trace_config = copy.deepcopy(self._config)
         self._last_draw.invalidate()
         worker = FunctionWorker(run_mixture, self._data, copy.deepcopy(self._config))
         worker.kwargs["progress_callback"] = worker.signals.progress.emit
@@ -257,10 +259,11 @@ class McmcRunPage(QWidget):
         trace = np.concatenate(self._trace)
         fig = self.canvas.clear()
         ax_x, ax_y = fig.subplots(2, 1, sharex=True)
-        for i, c in enumerate(self._config.components):
+        config = self._trace_config  # the model may have changed since the run
+        for i, c in enumerate(config.components):
             ax_x.plot(trace[:, 5 * i], color=component_color(i), label=c.name)
             ax_y.plot(trace[:, 5 * i + 1], color=component_color(i))
-        burnin = self._config.burnin
+        burnin = config.burnin
         for ax in (ax_x, ax_y):
             if burnin < len(trace):
                 ax.axvline(burnin, color="0.5", ls="--", lw=1)
