@@ -184,6 +184,24 @@ def test_run_can_be_stopped_keeping_the_chain(qtbot, pm_catalog: Path) -> None:
     assert results[0].stopped and 0 < results[0].chain.shape[0] < 100_000
 
 
+def test_trace_redraw_keeps_the_model_of_the_run(qtbot, pm_catalog: Path) -> None:
+    """A redraw after the model changes shows the chain with the components it was run with."""
+    page = McmcRunPage()
+    qtbot.addWidget(page)
+    data = pd.read_csv(pm_catalog).dropna()[COLUMNS.as_list()].to_numpy()
+    cluster = ComponentPrior("cluster", (0, 2), (1, 3), (0, 1), (0, 1))
+    field = ComponentPrior("field", (-3, 1), (-2, 2), (0.5, 3), (0.5, 3))
+    page.set_inputs(data, _fast(MixtureConfig(columns=COLUMNS, components=[cluster, field])))
+    with qtbot.waitSignal(page.result_ready, timeout=120_000):
+        page.start()
+    extra = ComponentPrior("halo", (-5, 5), (-5, 5), (1, 5), (1, 5))
+    page.set_inputs(data, MixtureConfig(columns=COLUMNS, components=[cluster, field, extra]))
+    page.refresh_plots()  # e.g. a change of theme
+    legend = page.canvas.figure.axes[0].get_legend()
+    assert legend is not None
+    assert [t.get_text() for t in legend.get_texts()] == ["cluster", "field"]
+
+
 def test_exported_kinematics_script_runs(tmp_path: Path, pm_catalog: Path) -> None:
     config = _fast(MixtureConfig(columns=COLUMNS))
     config.components = [
