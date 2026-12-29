@@ -24,9 +24,16 @@ All notable changes to MGCS_pytools are listed here. Versions follow
   those of the target.
 - **Column names suggested while typing** the row selection and the missing-value codes: Tab
   inserts the first one.
+- **Text catalogs with any common header.** The separator, the column names and the first row
+  are found automatically; the formats of VizieR, CDS, the AAS journals, SExtractor, DAOPHOT,
+  IPAC and ECSV, VOTable and compressed text are read. *Reading options...* in the GUI, or
+  `TextLayout` in the library, are for the files that are not recognized.
 
 ### Fixed
 
+- Text catalogs with more values than column names were read with the columns shifted, and
+  the first star of those without names was lost. The first is now an error, and the columns
+  of the second are called `col1`, `col2`...
 - Proper motions: redrawing the MCMC traces after a change of the model used the new model
   instead of that of the run.
 - User guide: the screenshot of the *Regions and grids* tab was wrong.
