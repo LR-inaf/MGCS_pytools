@@ -22,6 +22,8 @@ All notable changes to MGCS_pytools are listed here. Versions follow
 - **Data step with two tabs**, one for the target and one for the field. The parallel field can
   have its own RA/Dec columns, coordinate frame and scale; by default the frame and the scale are
   those of the target.
+- **Column names suggested while typing** the row selection and the missing-value codes: Tab
+  inserts the first one.
 
 ### Fixed
 
