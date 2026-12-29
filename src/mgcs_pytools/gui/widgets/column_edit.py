@@ -70,10 +70,14 @@ class ColumnEdit(QLineEdit):
             match = _WORD.search(before)
         return None if match is None or match.group() in _OPERATORS else match.start()
 
-    def _suggest(self) -> None:
+    def matches(self) -> list[str]:
+        """Columns that match the name at the cursor, the best first."""
         start = self._name_start()
         typed = "" if start is None else self.text()[start : self.cursorPosition()]
-        names = _matches(typed.lstrip("`"), self._columns)
+        return _matches(typed.lstrip("`"), self._columns)
+
+    def _suggest(self) -> None:
+        names = self.matches()
         self._model.setStringList(names)
         if names:
             self._completer.complete()

@@ -120,6 +120,10 @@ In each tab, choose the columns of the positions and of the two magnitudes; the 
 needs their errors. The names can differ between the two catalogs. RA and Dec are recognized
 automatically when their names are common. See :ref:`param-columns`.
 
+Choose a column from the list, or type part of its name: :kbd:`Tab` or :kbd:`Enter` take the
+first match, the arrows select another. A name that is not in the catalog is not accepted, and
+the previous column comes back.
+
 The **coordinate frame** tells how the positions are measured: RA/Dec in degrees, a
 tangent plane in any unit, or detector pixels. For the last two, give the **coordinate
 scale** in arcseconds per unit (for example the pixel scale). The parallel field uses the

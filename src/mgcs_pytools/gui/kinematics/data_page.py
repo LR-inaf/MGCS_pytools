@@ -10,7 +10,6 @@ import pandas as pd
 from numpy.typing import NDArray
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
@@ -26,6 +25,7 @@ from mgcs_pytools.statistical_membership.config import ValidationIssue
 
 from ..session import CatalogSource
 from ..widgets.catalog_panel import CatalogPanel
+from ..widgets.column_combo import ColumnCombo
 from ..widgets.mpl_canvas import MplCanvas
 
 CATALOG_HELP = (
@@ -96,11 +96,11 @@ class VpdDataPage(QWidget):
         self._preview_timer.timeout.connect(self.update_preview)
         box = QGroupBox("Columns of the diagram")
         form = QFormLayout(box)
-        self.column_combos: dict[str, QComboBox] = {}
+        self.column_combos: dict[str, ColumnCombo] = {}
         for f in fields(VPDColumns):
-            combo = QComboBox()
+            combo = ColumnCombo()
             combo.setToolTip(f.metadata["help"])
-            combo.currentTextChanged.connect(self._on_mapping_changed)
+            combo.column_changed.connect(self._on_mapping_changed)
             self.column_combos[f.name] = combo
             form.addRow(f.metadata["label"] + ":", combo)
         self.issues = QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText)
@@ -126,11 +126,7 @@ class VpdDataPage(QWidget):
             guesses = guess_vpd_columns(names)
             for role, combo in self.column_combos.items():
                 current = combo.currentText()
-                combo.blockSignals(True)
-                combo.clear()
-                combo.addItems([""] + names)
-                combo.setCurrentText(current if current in names else guesses.get(role, ""))
-                combo.blockSignals(False)
+                combo.set_columns(names, current if current in names else guesses.get(role, ""))
         self._on_mapping_changed()
 
     def _on_mapping_changed(self) -> None:
@@ -144,10 +140,7 @@ class VpdDataPage(QWidget):
     def set_columns(self, columns: VPDColumns) -> None:
         """Select the columns (added to the choices if not loaded yet)."""
         for role, combo in self.column_combos.items():
-            value = getattr(columns, role)
-            if value and combo.findText(value) < 0:
-                combo.addItem(value)
-            combo.setCurrentText(value)
+            combo.set_column(getattr(columns, role))
 
     # ------------------------------------------------------------------ data
     def stars(self) -> pd.DataFrame | None:
