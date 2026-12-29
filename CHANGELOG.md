@@ -3,6 +3,53 @@
 All notable changes to MGCS_pytools are listed here. Versions follow
 [PEP 440](https://peps.python.org/pep-0440/): `b` marks a beta release.
 
+## 0.4.0b2 — beta
+
+### New
+
+- **Field stars from the target catalog.** When there is no parallel field, target and field
+  can be two regions of the same catalog: a circle and a ring, or two polygons. In the GUI
+  they are drawn on a map of the stars in the Data step; in the library use `FieldSelection`
+  and `split_catalog`. The field area is measured from the footprint of the stars.
+- **Foreground extinction.** E(B-V) toward the cluster from the IRSA dust service or the NED
+  calculator (Schlafly & Finkbeiner 2011), from a FITS image or a table, or typed. It gives
+  dereddened CMDs in the Results step and the columns `<band>_0` in the exported catalog; the
+  membership does not depend on it. In the library: `query_irsa`, `query_ned`,
+  `read_extinction_map` and `add_dereddened_magnitudes`.
+- **Extinction ratios of NED** for 38 HST filters, as an alternative to the default ones, which
+  do not change. *Query NED* selects them. They give a smaller F814W extinction (by 6%), so the
+  differential reddening and the dereddened colors change.
+- **Data step with two tabs**, one for the target and one for the field. The parallel field can
+  have its own RA/Dec columns, coordinate frame and scale; by default the frame and the scale are
+  those of the target.
+- **Column names suggested while typing** the row selection and the missing-value codes: Tab
+  inserts the first one.
+- **Text catalogs with any common header.** The separator, the column names and the first row
+  are found automatically; the formats of VizieR, CDS, the AAS journals, SExtractor, DAOPHOT,
+  IPAC and ECSV, VOTable and compressed text are read. *Reading options...* in the GUI, or
+  `TextLayout` in the library, are for the files that are not recognized.
+
+### Fixed
+
+- Text catalogs with more values than column names were read with the columns shifted, and
+  the first star of those without names was lost. The first is now an error, and the columns
+  of the second are called `col1`, `col2`...
+- Proper motions: redrawing the MCMC traces after a change of the model used the new model
+  instead of that of the run.
+- The GUI could close suddenly while reading a catalog or during a computation.
+- User guide: the screenshot of the *Regions and grids* tab was wrong.
+
+### Compatibility
+
+- Sessions saved by 0.4.0b1 still open. Those saved by this version do not open in 0.4.0b1.
+
+### Known limitations
+
+- The field area measured from a catalog region does not exclude small gaps, such as the
+  halo of a bright star.
+- A field region inside the cluster still contains members, which lowers the memberships:
+  choose it as far from the center as the catalog allows.
+
 ## 0.4.0b1 — beta
 
 First beta of the graphical interface. The library API is usable, but it may still change
