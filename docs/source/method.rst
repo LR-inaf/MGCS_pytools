@@ -134,8 +134,22 @@ the total E(B-V) toward the cluster from a dust map:
    result = add_dereddened_magnitudes(result, config)  # columns <band>_0
 
 :func:`~mgcs_pytools.statistical_membership.query_irsa` returns the values of Schlafly &
-Finkbeiner (2011), the same as the NED extinction calculator. The foreground value is assigned
-to the stars with ``delta_ebv = 0``. Keep in mind that:
+Finkbeiner (2011), and :func:`~mgcs_pytools.statistical_membership.query_ned` those of the NED
+extinction calculator, from the same map. The foreground value is assigned to the stars with
+``delta_ebv = 0``.
+
+The dereddened magnitudes depend on the extinction ratios too. To reproduce the extinctions of
+NED, take both ratios from ``NED_EXTINCTION_PRESETS``:
+
+.. code-block:: python
+
+   for name, band in (("rband1", "F606W"), ("rband2", "F814W")):
+       preset = find_preset("ACS/WFC", band, NED_EXTINCTION_PRESETS)
+       setattr(config.reddening, name, preset.ratio)
+
+The default ratios differ from them by up to 6%, mostly in F814W. For NGC 6749, with
+E(B-V) = 1.52, the dereddened F606W - F814W color changes by 0.16 mag, while the membership
+changes less than between two random seeds (runs with 3 grids). Keep in mind that:
 
 - all-sky maps have a resolution of about 6 arcmin, larger than an HST field, so they cannot
   replace the differential correction;

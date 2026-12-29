@@ -32,11 +32,17 @@ from mgcs_pytools.statistical_membership.config import (
 )
 from mgcs_pytools.statistical_membership.coordinates import footprint_area, frame_center
 from mgcs_pytools.statistical_membership.dust import (
+    NED_SOURCE,
     ForegroundExtinction,
     query_irsa,
+    query_ned,
     read_extinction_map,
 )
-from mgcs_pytools.statistical_membership.extinction import PRESETS
+from mgcs_pytools.statistical_membership.extinction import (
+    NED_PRESETS,
+    PRESET_SETS,
+    ExtinctionPreset,
+)
 
 from .. import help as gui_help
 from ..widgets.config_form import ConfigForm, format_number
@@ -111,21 +117,28 @@ class ParametersPage(QWidget):
         )
         self.extinction_form = self._form(ReddeningParams, ("rband1", "rband2"), "reddening.")
         self.preset_combos: dict[str, QComboBox] = {}
+        self.preset_set = QComboBox()
+        for title, items in PRESET_SETS.items():
+            self.preset_set.addItem(title, items)
+        self.preset_set.setToolTip(
+            "Source of the filter values, the same for both bands. They differ by up to 6%, "
+            "in particular in F814W."
+        )
+        self.preset_set.activated.connect(self._change_preset_set)
+        self._shown_presets: tuple[ExtinctionPreset, ...] = ()
         presets = QFormLayout()
+        presets.addRow("Filter values from:", self.preset_set)
         for name, band in (("rband1", "band 1"), ("rband2", "band 2")):
             combo = QComboBox()
-            combo.addItem(CUSTOM_PRESET, None)
-            for preset in PRESETS:
-                combo.addItem(preset.label, preset.ratio)
-                combo.setItemData(combo.count() - 1, preset.source, Qt.ItemDataRole.ToolTipRole)
             combo.setToolTip(
-                f"Fill A({band})/A(V) with the value of an HST filter (R_V = 3.1, turn-off "
-                "stars). The values depend on the stellar spectrum by a few percent."
+                f"Fill A({band})/A(V) with the value of an HST filter (R_V = 3.1). "
+                "The values depend on the stellar spectrum by a few percent."
             )
             combo.activated.connect(lambda _=0, n=name, c=combo: self._apply_preset(n, c))
             self._editor(self.extinction_form, name).textEdited.connect(self._sync_presets)
             self.preset_combos[name] = combo
             presets.addRow(f"Filter of {band}:", combo)
+        self._show_presets(next(iter(PRESET_SETS.values())))
         layout = QVBoxLayout(box)
         layout.addLayout(presets)
         layout.addWidget(self.extinction_form)
@@ -145,6 +158,13 @@ class ParametersPage(QWidget):
             "Finkbeiner (2011) at the cluster center. Only the position is sent."
         )
         self.irsa_button.clicked.connect(self.query_irsa)
+        self.ned_button = QPushButton("Query NED")
+        self.ned_button.setToolTip(
+            "Ask the NED extinction calculator (internet needed) for E(B-V) at the cluster "
+            "center, from the same map as IRSA, and take the extinction ratios of the two "
+            "filters from NED too. Only the position is sent."
+        )
+        self.ned_button.clicked.connect(self.query_ned)
         self.map_button = QPushButton("Load from file…")
         self.map_button.setToolTip(
             "Read E(B-V) at the cluster center from a FITS image with sky coordinates, or from "
@@ -154,6 +174,7 @@ class ParametersPage(QWidget):
         self.foreground_status = QLabel(wordWrap=True)
         row = QHBoxLayout()
         row.addWidget(self.irsa_button)
+        row.addWidget(self.ned_button)
         row.addWidget(self.map_button)
         row.addWidget(self.foreground_status, stretch=1)
         layout = QVBoxLayout(box)
@@ -254,8 +275,66 @@ class ParametersPage(QWidget):
         self._editor(self.extinction_form, name).setText(format_number(ratio))
         self._on_changed()
 
+    def _show_presets(self, presets: tuple[ExtinctionPreset, ...]) -> None:
+        """List the filters of a set in the combos of the two bands."""
+        if presets is self._shown_presets:
+            return
+        self._shown_presets = presets
+        self.preset_set.setCurrentIndex(list(PRESET_SETS.values()).index(presets))
+        for combo in self.preset_combos.values():
+            combo.clear()
+            combo.addItem(CUSTOM_PRESET, None)
+            for preset in presets:
+                combo.addItem(preset.label, preset.ratio)
+                combo.setItemData(combo.count() - 1, preset.source, Qt.ItemDataRole.ToolTipRole)
+
+    def _ratios_in(self, presets: tuple[ExtinctionPreset, ...]) -> dict[str, float]:
+        """Ratios of the chosen filters in another set, for the filters that it has."""
+        ratios = {(p.instrument, p.filter): p.ratio for p in presets}
+        found = {}
+        for name, combo in self.preset_combos.items():
+            if combo.currentIndex() > 0:
+                chosen = self._shown_presets[combo.currentIndex() - 1]
+                if (chosen.instrument, chosen.filter) in ratios:
+                    found[name] = ratios[chosen.instrument, chosen.filter]
+        return found
+
+    def _use_presets(self, presets: tuple[ExtinctionPreset, ...], ratios: dict[str, float]) -> None:
+        for name, ratio in ratios.items():
+            self._editor(self.extinction_form, name).setText(format_number(ratio))
+        self._show_presets(presets)
+        self._sync_presets()
+
+    def _change_preset_set(self) -> None:
+        """Take the values of the chosen filters from the selected set."""
+        presets = list(PRESET_SETS.values())[self.preset_set.currentIndex()]
+        self._use_presets(presets, self._ratios_in(presets))
+        self._on_changed()
+
+    def _use_ned_ratios(self) -> str:
+        """Take both ratios from NED, or none; return a message for the user."""
+        before = [self._editor(self.extinction_form, name).text() for name in self.preset_combos]
+        ratios = self._ratios_in(NED_PRESETS)
+        if len(ratios) < len(self.preset_combos):
+            return "Extinction ratios not changed: choose the filter of both bands above."
+        self._use_presets(NED_PRESETS, ratios)
+        if before == [format_number(ratio) for ratio in ratios.values()]:
+            return "The extinction ratios are those of NED."
+        return "The extinction ratios are now those of NED: check the region of interest and run again."
+
+    def _matches(self, presets: tuple[ExtinctionPreset, ...]) -> int:
+        """Number of bands whose value is in a set."""
+        values = {format_number(p.ratio) for p in presets}
+        return sum(
+            self._editor(self.extinction_form, name).text() in values for name in self.preset_combos
+        )
+
     def _sync_presets(self) -> None:
-        """Show the preset matching the typed values (or "Custom value")."""
+        """Show the presets matching the typed values (or "Custom value"), from the set with
+        most of them."""
+        best = max(PRESET_SETS.values(), key=self._matches)
+        if self._matches(best) > self._matches(self._shown_presets):
+            self._show_presets(best)
         for name, combo in self.preset_combos.items():
             text = self._editor(self.extinction_form, name).text()
             index = combo.currentIndex()
@@ -401,6 +480,7 @@ class ParametersPage(QWidget):
         """The maps need RA and Dec, and one request at a time."""
         enabled = self._config.coordinate_frame == "sky" and self._worker is None
         self.irsa_button.setEnabled(enabled)
+        self.ned_button.setEnabled(enabled)
         self.map_button.setEnabled(enabled)
 
     def _position(self) -> tuple[float, float]:
@@ -420,6 +500,10 @@ class ParametersPage(QWidget):
     def query_irsa(self) -> None:
         """Ask IRSA for the foreground E(B-V), in the background."""
         self._look_up("Waiting for IRSA…", lambda ra, dec: query_irsa(ra, dec))
+
+    def query_ned(self) -> None:
+        """Ask NED for the foreground E(B-V), in the background, and use its ratios."""
+        self._look_up("Waiting for NED…", lambda ra, dec: query_ned(ra, dec))
 
     def load_map_dialog(self) -> None:
         """Ask for an extinction map and read E(B-V) at the cluster position."""
@@ -458,6 +542,8 @@ class ParametersPage(QWidget):
         self._config.reddening.ebv_source = dust.source
         scatter = "" if dust.ebv_std is None else f" ± {dust.ebv_std:.3f} within 5 arcmin"
         lines = [f"E(B-V) = {dust.ebv:.3f}{scatter}, from {dust.source}."]
+        if dust.source == NED_SOURCE:
+            lines.append(self._use_ned_ratios())
         lines += [issue.message for issue in dust.issues()]
         self.foreground_status.setText(" ".join(lines))
         self._on_changed()

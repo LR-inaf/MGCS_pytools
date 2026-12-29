@@ -13,17 +13,31 @@ from astropy.io import fits
 from astropy.wcs import WCS
 
 from mgcs_pytools.statistical_membership import (
+    NED_EXTINCTION_PRESETS,
     ForegroundExtinction,
     PhotometricConfig,
     ReddeningParams,
     add_dereddened_magnitudes,
     query_irsa,
+    query_ned,
     read_extinction_map,
 )
 
 RA, DEC = 286.314, 1.899972  # NGC 6749: l = 36.20, b = -2.21 deg
 ARCMIN = 1 / 60
 IRSA_ANSWER = Path(__file__).parent / "data" / "irsa_dust_ngc6749.xml"  # saved on 2026-12-29
+NED_ANSWER = Path(__file__).parent / "data" / "ned_extinction_ngc6749.xml"  # same day
+NED_ERROR = b"""<?xml version="1.0" encoding="UTF-8"?>
+<VOTABLE version="1.5" xmlns="http://www.ivoa.net/xml/VOTable/v1.3">
+<RESOURCE type="results">
+<PARAM name="QUERY_STATUS" datatype="char" arraysize="*" value="ERROR">
+<DESCRIPTION>
+GeneralFault:
+Service could not complete request
+</DESCRIPTION>
+</PARAM>
+</RESOURCE>
+</VOTABLE>"""
 IRSA_ERROR = b"""<?xml version="1.0"?>
 <results status="error">
   <message>
@@ -103,6 +117,46 @@ def test_impossible_positions_are_not_sent(irsa: _Irsa, ra: float, dec: float) -
     with pytest.raises(ValueError, match="RA/Dec"):
         query_irsa(ra, dec, url=_url(irsa))
     assert irsa.requests == []
+
+
+# ---------------------------------------------------------------------- NED
+def test_ned_answer_is_read(irsa: _Irsa) -> None:
+    irsa.answer = NED_ANSWER.read_bytes()
+    dust = query_ned(RA, DEC, url=_url(irsa))
+    # the same map as IRSA: 1.519 and 1.7663 at this position
+    assert dust.ebv == pytest.approx(1.519, abs=5e-4)
+    assert dust.ebv_sfd == pytest.approx(1.7663, abs=5e-4)
+    assert dust.ebv_std is None and "NED" in dust.source
+    assert dust.extinction["ACS F814W"] == 2.695041
+    assert dust.extinction["Landolt V"] == 4.842597  # not the 5.85 of the 1998 scale
+    query = parse_qs(urlparse(irsa.requests[0]).query)
+    assert query == {
+        "csys": ["Equatorial"], "equinox": ["J2000.0"],
+        "lon": ["286.314000d"], "lat": ["1.899972d"],
+    }  # fmt: skip
+
+
+def test_ned_presets_reproduce_the_extinctions_of_ned(irsa: _Irsa) -> None:
+    irsa.answer = NED_ANSWER.read_bytes()
+    dust = query_ned(RA, DEC, url=_url(irsa))
+    for preset in NED_EXTINCTION_PRESETS:
+        band = f"{preset.instrument.split('/')[0]} {preset.filter}"
+        assert 3.1 * preset.ratio * dust.ebv == pytest.approx(dust.extinction[band], abs=1e-3)
+
+
+def test_ned_errors_are_explained(irsa: _Irsa) -> None:
+    irsa.answer = NED_ERROR
+    with pytest.raises(ValueError, match="could not complete"):
+        query_ned(RA, DEC, url=_url(irsa))
+    for answer in (b"<html>maintenance", b"<VOTABLE></VOTABLE>"):
+        irsa.answer = answer
+        with pytest.raises(ValueError, match="answer of NED"):
+            query_ned(RA, DEC, url=_url(irsa))
+    irsa.status = 503
+    with pytest.raises(OSError):
+        query_ned(RA, DEC, url=_url(irsa))
+    with pytest.raises(ValueError, match="RA/Dec"):
+        query_ned(RA, 91.0, url=_url(irsa))
 
 
 # ---------------------------------------------------------------------- tables

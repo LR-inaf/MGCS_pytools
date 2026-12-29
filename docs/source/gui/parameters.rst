@@ -16,15 +16,20 @@ resets the page (the catalog columns, turn-off and region of interest are kept).
 
 Extinction
    Pick the HST filter of each band to fill the extinction ratios A(band)/A(V), or type
-   them. The two values set the direction of the reddening vector. See
-   :ref:`param-extinction`.
+   them. The two values set the direction of the reddening vector. **Filter values from**
+   chooses their source, the same for both bands: Casagrande & VandenBerg (2014) for
+   turn-off stars, or Schlafly & Finkbeiner (2011), the values of NED. The second set has
+   more HST filters; its F814W value is 6% lower. See :ref:`param-extinction`.
 
 Foreground extinction (optional)
    Total E(B−V) toward the cluster, used for the dereddened magnitudes of the results: the
    membership does not depend on it, and it can be set after the run too. Type a value from
-   the literature, press **Query IRSA** to get that of Schlafly & Finkbeiner (2011) (the
-   maps of the NED extinction calculator; internet needed), or **Load from file** to read a
-   FITS image with sky coordinates or a table with the columns ``ra``, ``dec`` and ``ebv``.
+   the literature, press **Query IRSA** or **Query NED** (internet needed) to get that of
+   Schlafly & Finkbeiner (2011), or **Load from file** to read a FITS image with sky
+   coordinates or a table with the columns ``ra``, ``dec`` and ``ebv``. IRSA and NED use the
+   same map: IRSA adds the scatter around the position, while NED also sets the extinction
+   ratios of the two filters. Those do change the membership: after **Query NED**, check the
+   region of interest and run again.
    The value is that of the cluster center given below, or of the center of the target
    catalog. Maps need RA/Dec coordinates. See :ref:`param-foreground`.
 

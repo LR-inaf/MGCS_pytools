@@ -29,12 +29,12 @@ Field Stars from the Target Catalog
 Extinction presets
 ------------------
 .. automodule:: mgcs_pytools.statistical_membership.extinction
-   :members: ExtinctionPreset, find_preset, PRESETS
+   :members: ExtinctionPreset, find_preset, PRESETS, NED_PRESETS, PRESET_SETS
 
 Foreground extinction
 ---------------------
 .. automodule:: mgcs_pytools.statistical_membership.dust
-   :members: ForegroundExtinction, query_irsa, read_extinction_map, add_dereddened_magnitudes
+   :members: ForegroundExtinction, query_irsa, query_ned, read_extinction_map, add_dereddened_magnitudes
 
 Centroidal Voronoi Tessellation (CVT) Grid
 ------------------------------------------

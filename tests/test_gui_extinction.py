@@ -17,10 +17,10 @@ from golden_scenarios import (
     TO_MAG,
     make_catalogs,
 )
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QComboBox, QLineEdit
 
 from mgcs_pytools.gui.pages import parameters_page
-from mgcs_pytools.gui.pages.parameters_page import ParametersPage
+from mgcs_pytools.gui.pages.parameters_page import CUSTOM_PRESET, ParametersPage
 from mgcs_pytools.gui.pages.results_page import ResultsPage
 from mgcs_pytools.gui.script import python_script
 from mgcs_pytools.gui.session import CatalogSource, Session
@@ -30,6 +30,7 @@ from mgcs_pytools.statistical_membership import (
     PhotometricConfig,
     ReddeningParams,
 )
+from mgcs_pytools.statistical_membership.dust import NED_SOURCE
 
 TIMEOUT = 10_000
 COLUMNS = ColumnMapping(
@@ -91,6 +92,60 @@ def test_irsa_button_asks_for_the_catalog_center(qtbot, monkeypatch, page) -> No
     assert page.config().reddening.ebv_source == ""  # no longer the value of IRSA
 
 
+def _choose(combo: QComboBox, text: str) -> None:
+    """Select the item that starts with ``text``, as a user does."""
+    index = next(i for i in range(combo.count()) if combo.itemText(i).startswith(text))
+    combo.setCurrentIndex(index)
+    combo.activated.emit(index)
+
+
+def _ratios(page: ParametersPage) -> tuple[float, float]:
+    reddening = page.config().reddening
+    return reddening.rband1, reddening.rband2
+
+
+def _fake_ned(ra: float, dec: float) -> ForegroundExtinction:
+    return ForegroundExtinction(1.5188, ra, dec, NED_SOURCE)
+
+
+def test_ned_button_sets_the_value_and_the_ratios(qtbot, monkeypatch, page) -> None:
+    monkeypatch.setattr(parameters_page, "query_ned", _fake_ned)
+    assert _ratios(page) == (0.928, 0.608)
+    with qtbot.waitSignal(page.changed, timeout=TIMEOUT):
+        page.ned_button.click()
+    assert page.config().reddening.ebv_foreground == 1.5188
+    assert _ratios(page) == pytest.approx((2.471 / 2.666, 1.526 / 2.666), abs=1e-4)
+    assert "F814W" in page.preset_combos["rband2"].currentText()
+    assert "ratios" in page.foreground_status.text()
+
+
+def test_ned_keeps_the_ratios_of_unknown_filters(qtbot, monkeypatch, page) -> None:
+    monkeypatch.setattr(parameters_page, "query_ned", _fake_ned)
+    editor = page.extinction_form.editors["rband2"]
+    assert isinstance(editor, QLineEdit)
+    editor.setText("0.597")
+    editor.textEdited.emit("0.597")
+    with qtbot.waitSignal(page.changed, timeout=TIMEOUT):
+        page.ned_button.click()
+    assert page.config().reddening.ebv_foreground == 1.5188
+    assert _ratios(page) == (0.928, 0.597)  # never one band from each source
+    assert "filter" in page.foreground_status.text()
+
+
+def test_the_set_of_ratios_can_be_changed_offline(page) -> None:
+    _choose(page.preset_combos["rband1"], "WFC3/UVIS F438W")
+    _choose(page.preset_set, "Schlafly")
+    assert _ratios(page) == pytest.approx((3.623 / 2.666, 1.526 / 2.666), abs=1e-4)
+    saved = page.config()
+    _choose(page.preset_combos["rband1"], "WFPC2 F555W")  # only in this set
+    _choose(page.preset_set, "Casagrande")
+    assert page.preset_combos["rband1"].currentText() == CUSTOM_PRESET
+    assert _ratios(page) == pytest.approx((2.755 / 2.666, 0.608), abs=1e-4)
+    page.set_config(saved)  # e.g. a session: the set is recognized from the values
+    assert page.preset_set.currentText().startswith("Schlafly")
+    assert page.preset_combos["rband1"].currentText().startswith("WFC3/UVIS F438W")
+
+
 def test_the_given_center_is_used_for_the_position(monkeypatch, qtbot, page) -> None:
     asked = []
 
@@ -147,6 +202,7 @@ def test_extinction_map_from_a_file(qtbot, tmp_path: Path, page) -> None:
 def test_maps_need_sky_coordinates(page) -> None:
     target, parallel = make_catalogs(12345)
     page.set_context(parallel, _config(coordinate_frame="detector"), target)
+    assert not page.ned_button.isEnabled()
     assert not page.irsa_button.isEnabled() and not page.map_button.isEnabled()
     assert _ebv_edit(page).isEnabled()  # a value from the literature can be typed
 
