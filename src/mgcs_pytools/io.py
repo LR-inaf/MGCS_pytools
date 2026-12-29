@@ -2,41 +2,58 @@
 
 Supported formats:
 
-- ``"csv"``: comma-separated values;
-- ``"tsv"``: tab-separated values;
-- ``"ascii"``: whitespace-separated columns with a one-line header, as written by many
-  HST reduction pipelines (e.g. ``ra(1) dec(2) m6061c(6) ...``: the ``(N)`` suffixes are
-  removed); the header may start with ``#``;
+- ``"csv"``, ``"tsv"`` and ``"ascii"``: text. The separator (spaces, tabs, commas,
+  semicolons or vertical bars), the line of the column names and the first row are found
+  automatically, or given with :class:`TextLayout`. Comments and lines of units are skipped,
+  and the ``(N)`` suffixes of the names (``ra(1) dec(2) ...``) are removed. The tables of
+  VizieR, SExtractor and DAOPHOT, and the CDS, AAS machine-readable, IPAC and ECSV formats
+  are recognized;
+- ``"votable"``: VOTable;
 - ``"fits"``: FITS binary or ASCII table extensions (also gzipped);
 - ``"hdf5"``: tables written by astropy (read with h5py) or by pandas (``HDFStore``,
   requires the optional ``tables`` package).
 
-The format is taken from the file extension or, failing that, from the file content.
+The format is taken from the content of the file and from its extension. Text files can be
+compressed (gzip, bzip2 or xz).
 
 Example
 -------
->>> info = inspect_catalog("NGC6749.CAT.v1")          # doctest: +SKIP
->>> cat = read_catalog("NGC6749.CAT.v1")              # doctest: +SKIP
->>> target = select_rows(cat, "m6061c > 0 and oktot == 1")  # doctest: +SKIP
+>>> info = inspect_catalog("cluster.cat")             # doctest: +SKIP
+>>> cat = read_catalog("cluster.cat")                 # doctest: +SKIP
+>>> target = select_rows(cat, "mag1 > 0 and flag == 1")     # doctest: +SKIP
 """
 
 from __future__ import annotations
 
-import csv
 import logging
 import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pandas as pd
 
+from .text_table import (
+    TextLayout,
+    find_table,
+    first_lines,
+    is_comment,
+    open_catalog,
+    read_text_table,
+    standard_format,
+)
+
+if TYPE_CHECKING:
+    from astropy.table import Table
+
 logger = logging.getLogger(__name__)
 
-CatalogFormat = Literal["csv", "tsv", "ascii", "fits", "hdf5"]
-FORMATS: tuple[str, ...] = ("csv", "tsv", "ascii", "fits", "hdf5")
+CatalogFormat = Literal["csv", "tsv", "ascii", "votable", "fits", "hdf5"]
+FORMATS: tuple[str, ...] = ("csv", "tsv", "ascii", "votable", "fits", "hdf5")
+TEXT_FORMATS: tuple[str, ...] = ("csv", "tsv", "ascii")
+"""Formats read with a :class:`TextLayout`."""
 
 _EXTENSIONS: dict[str, str] = {
     ".csv": "csv",
@@ -45,6 +62,8 @@ _EXTENSIONS: dict[str, str] = {
     ".txt": "ascii",
     ".dat": "ascii",
     ".cat": "ascii",
+    ".vot": "votable",
+    ".votable": "votable",
     ".fits": "fits",
     ".fit": "fits",
     ".fts": "fits",
@@ -100,28 +119,38 @@ def detect_format(path: str | Path) -> str:
         One of :data:`FORMATS`.
     """
     path = Path(path)
+    if path.is_file():
+        by_content = _binary_format(path)
+        if by_content is not None:  # e.g. the FITS tables that SExtractor calls .cat
+            return by_content
     suffixes = [s.lower() for s in path.suffixes]
-    if suffixes and suffixes[-1] == ".gz":
+    if suffixes and suffixes[-1] in (".gz", ".bz2", ".xz"):
         suffixes = suffixes[:-1]
     if suffixes and suffixes[-1] in _EXTENSIONS:
         return _EXTENSIONS[suffixes[-1]]
-    return _sniff_format(path)
+    return _sniff_text_format(path)
 
 
-def _sniff_format(path: Path) -> str:
-    """Guess the format from the first bytes of the file."""
-    with path.open("rb") as fh:
-        head = fh.read(4096)
+def _binary_format(path: Path) -> str | None:
+    """Format of the files that start with a signature (None for the others)."""
+    with open_catalog(path) as fh:
+        head = fh.read(1024)
     if head.startswith(_HDF5_SIGNATURE):
         return "hdf5"
     if head.startswith(b"SIMPLE  ="):
         return "fits"
-    first_line = head.decode("utf-8", errors="replace").splitlines()[0] if head else ""
-    if "\t" in first_line.strip() and " " not in first_line.strip():
+    return "votable" if b"<VOTABLE" in head.upper() else None
+
+
+def _sniff_text_format(path: Path) -> str:
+    """Guess the kind of text table from its first line that is not a comment."""
+    lines = first_lines(path)
+    first = next((line for line in lines if line.strip() and not is_comment(line)), "")
+    if standard_format(lines) is not None:
+        return "ascii"
+    if "\t" in first.strip() and " " not in first.strip():
         return "tsv"
-    if "," in first_line:
-        return "csv"
-    return "ascii"
+    return "csv" if "," in first else "ascii"
 
 
 # ---------------------------------------------------------------------------- columns
@@ -161,6 +190,7 @@ def read_catalog(
     format: str | None = None,
     table: str | None = None,
     columns: list[str] | None = None,
+    layout: TextLayout | None = None,
 ) -> pd.DataFrame:
     """Read a catalog into a DataFrame.
 
@@ -174,6 +204,9 @@ def read_catalog(
         FITS extension (name or index) or HDF5 dataset path; the first table when None.
     columns : list of str or None, optional
         Columns to keep (after name cleaning). Default is None (all).
+    layout : TextLayout or None, optional
+        Separator, line of the column names and first row of a text catalog, for the files
+        that are not read correctly without it. Default is None (found automatically).
 
     Returns
     -------
@@ -183,7 +216,8 @@ def read_catalog(
     Raises
     ------
     ValueError
-        If the format is unknown or a requested column is missing.
+        If the format is unknown, a requested column is missing, or the rows of a text
+        catalog do not have as many values as the column names.
     FileNotFoundError
         If the file does not exist.
     """
@@ -191,9 +225,10 @@ def read_catalog(
     if not path.is_file():
         raise FileNotFoundError(f"Catalog not found: {path}")
     fmt = format or detect_format(path)
-    readers = {"csv": _read_delimited, "tsv": _read_delimited, "ascii": _read_ascii}
-    if fmt in readers:
-        df = readers[fmt](path, fmt)
+    if fmt in TEXT_FORMATS:
+        df = _read_text(path, fmt, layout or TextLayout())
+    elif fmt == "votable":
+        df = _read_votable(path)
     elif fmt == "fits":
         df = _read_fits(path, table)
     elif fmt == "hdf5":
@@ -209,36 +244,74 @@ def read_catalog(
     return df.reset_index(drop=True)
 
 
-def _read_delimited(path: Path, fmt: str) -> pd.DataFrame:
-    """CSV or TSV with a header line (names cleaned before pandas mangles duplicates)."""
-    sep = "," if fmt == "csv" else "\t"
-    with path.open(newline="", encoding="utf-8", errors="replace") as fh:
-        raw = next(csv.reader(fh, delimiter=sep), [])
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", pd.errors.DtypeWarning)
-        return pd.read_csv(path, sep=sep, header=0, names=clean_column_names(raw), low_memory=False)
+def _read_text(path: Path, fmt: str, layout: TextLayout) -> pd.DataFrame:
+    """Text table: a standard format read by astropy, or any other with its layout."""
+    standard = standard_format(first_lines(path)) if layout.is_automatic else None
+    if standard is None:
+        table = find_table(path, fmt, layout)
+        if table.layout.header_line == 0 and layout.header_line is None and not table.standard:
+            message = f"{path.name}: no column names found; the columns are called col1, col2..."
+            warnings.warn(message, stacklevel=3)
+        return read_text_table(path, table, clean_column_names)
+    from astropy.table import Table
+
+    return _to_dataframe(Table.read(path, format=standard, guess=False))
 
 
-def _read_ascii(path: Path, fmt: str) -> pd.DataFrame:
-    """Whitespace-separated text with a one-line header (optionally starting with '#')."""
-    with path.open() as fh:
-        header = fh.readline()
-    names = header.lstrip("#").split()
-    return pd.read_csv(path, sep=r"\s+", skiprows=1, names=names, comment=None)
+def find_layout(
+    path: str | Path, format: str | None = None, layout: TextLayout | None = None
+) -> TextLayout | None:
+    """Layout used to read a text catalog.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        File path.
+    format : str or None, optional
+        One of :data:`FORMATS`; detected when None. Default is None.
+    layout : TextLayout or None, optional
+        Known part of the layout. Default is None.
+
+    Returns
+    -------
+    TextLayout or None
+        The complete layout (``header_line`` is 0 if there are no column names); None for
+        the formats that do not need it.
+    """
+    path = Path(path)
+    fmt = format or detect_format(path)
+    layout = layout or TextLayout()
+    if fmt not in TEXT_FORMATS:
+        return None
+    if layout.is_automatic and standard_format(first_lines(path)) is not None:
+        return None
+    table = find_table(path, fmt, layout)
+    return None if table.standard else table.layout
+
+
+def _read_votable(path: Path) -> pd.DataFrame:
+    """First table of a VOTable file."""
+    from astropy.io.votable import parse_single_table
+
+    with open_catalog(path) as fh:
+        return _to_dataframe(parse_single_table(fh).to_table(use_names_over_ids=True))
+
+
+def _to_dataframe(table: Table) -> pd.DataFrame:
+    """DataFrame of an astropy table, dropping multidimensional columns."""
+    multidim = [name for name in table.colnames if table[name].ndim > 1]
+    if multidim:
+        warnings.warn(f"Multidimensional columns skipped: {multidim}", stacklevel=3)
+        table.remove_columns(multidim)
+    return _native_byteorder(table.to_pandas())
 
 
 def _read_fits(path: Path, table: str | None) -> pd.DataFrame:
-    """FITS table extension, dropping multidimensional columns."""
+    """FITS table extension."""
     from astropy.table import Table
 
     hdu = _fits_hdu_key(table if table is not None else _fits_tables(path)[0])
-    tab = Table.read(path, hdu=hdu, format="fits")
-    multidim = [name for name in tab.colnames if tab[name].ndim > 1]
-    if multidim:
-        warnings.warn(f"Multidimensional FITS columns skipped: {multidim}", stacklevel=3)
-        tab.remove_columns(multidim)
-    df = tab.to_pandas()
-    return _native_byteorder(df)
+    return _to_dataframe(Table.read(path, hdu=hdu, format="fits"))
 
 
 def _fits_hdu_key(table: str) -> int | str:
@@ -277,7 +350,7 @@ def _read_hdf5(path: Path, table: str | None) -> pd.DataFrame:
             ) from exc
     from astropy.table import Table
 
-    return _native_byteorder(Table.read(path, path=key, format="hdf5").to_pandas())
+    return _to_dataframe(Table.read(path, path=key, format="hdf5"))
 
 
 def _hdf5_tables(path: Path) -> list[str]:
@@ -416,7 +489,7 @@ def write_catalog(
     if fmt in ("csv", "tsv", "ascii"):
         sep = {"csv": ",", "tsv": "\t", "ascii": " "}[fmt]
         df.to_csv(path, sep=sep, index=False)
-    elif fmt in ("fits", "hdf5"):
+    elif fmt in ("fits", "hdf5", "votable"):
         from astropy.table import Table
 
         tab = Table.from_pandas(df.reset_index(drop=True))
@@ -429,7 +502,7 @@ def write_catalog(
 
 # ---------------------------------------------------------------------------- selection
 def select_rows(df: pd.DataFrame, query: str | None) -> pd.DataFrame:
-    """Select rows with a pandas query expression (e.g. ``"m6061c > 0 and oktot == 1"``).
+    """Select rows with a pandas query expression (e.g. ``"mag1 > 0 and flag == 1"``).
 
     Column names that are not valid Python identifiers can be quoted with backticks.
 
