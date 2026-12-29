@@ -31,6 +31,11 @@ Extinction presets
 .. automodule:: mgcs_pytools.statistical_membership.extinction
    :members: ExtinctionPreset, find_preset, PRESETS
 
+Foreground extinction
+---------------------
+.. automodule:: mgcs_pytools.statistical_membership.dust
+   :members: ForegroundExtinction, query_irsa, read_extinction_map, add_dereddened_magnitudes
+
 Centroidal Voronoi Tessellation (CVT) Grid
 ------------------------------------------
 .. autoclass:: mgcs_pytools.statistical_membership.CVTGrid

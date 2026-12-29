@@ -23,6 +23,12 @@ from .dr_correction import (
     rotate_cmd,
     unrotate_cmd,
 )
+from .dust import (
+    ForegroundExtinction,
+    add_dereddened_magnitudes,
+    query_irsa,
+    read_extinction_map,
+)
 from .extinction import PRESETS as EXTINCTION_PRESETS
 from .extinction import ExtinctionPreset, find_preset
 from .field_selection import CatalogSplit, split_catalog
@@ -47,6 +53,10 @@ __all__ = [
     "EXTINCTION_PRESETS",
     "ExtinctionPreset",
     "find_preset",
+    "ForegroundExtinction",
+    "query_irsa",
+    "read_extinction_map",
+    "add_dereddened_magnitudes",
     "compute_statistical_membership",
     "ProgressReport",
     "GroupGrid",
