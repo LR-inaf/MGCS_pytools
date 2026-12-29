@@ -255,6 +255,22 @@ class ReddeningParams:
         "reference stars. Draw it on the rotated CMD.",
         anchor="param-roi",
     )
+    ebv_foreground: float | None = param(
+        None,
+        label="Foreground E(B-V)",
+        help="Mean reddening toward the cluster, from a dust map or from the literature "
+        "(optional). It gives the dereddened magnitudes; the membership does not depend on it.",
+        unit="mag",
+        minimum=0.0,
+        maximum=100.0,
+        anchor="param-foreground",
+    )
+    ebv_source: str = param(
+        "",
+        label="E(B-V) source",
+        help="Where the foreground E(B-V) comes from (map, file or reference), kept in the session.",
+        anchor="param-foreground",
+    )
 
     def to_dr_params(self) -> dict[str, Any]:
         """Return the ``dr_params`` dictionary expected by the pipeline."""
@@ -763,6 +779,11 @@ PARAMETER_SECTIONS: dict[str, tuple[str, str]] = {
         "A(band)/A(V) of the two filters, for R_V = 3.1. They set the direction of the "
         "reddening vector; their ratio matters most. The GUI offers presets for the HST "
         "filters (Casagrande & VandenBerg 2014; Sirianni et al. 2005).",
+    ),
+    "param-foreground": (
+        "Foreground extinction",
+        "Total E(B-V) toward the cluster, used with R_V = 3.1 to compute the dereddened "
+        "magnitudes. The pipeline itself needs only the differential reddening.",
     ),
     "param-turnoff": (
         "Turn-off",

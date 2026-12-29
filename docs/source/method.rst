@@ -120,6 +120,30 @@ bands, is horizontal. In this frame reddening only changes the abscissa.
    error of the median of the neighbors; ``"global"`` uses the scatter of all the
    corrections, as in the original algorithm.
 
+Foreground extinction
+~~~~~~~~~~~~~~~~~~~~~
+
+The correction above is relative: it brings every star to the mean reddening of the
+reference stars, whose value the pipeline does not need. To obtain dereddened magnitudes, take
+the total E(B-V) toward the cluster from a dust map:
+
+.. code-block:: python
+
+   dust = query_irsa(286.314, 1.89997)  # or read_extinction_map("map.fits", ra, dec)
+   config.reddening.ebv_foreground = dust.ebv
+   result = add_dereddened_magnitudes(result, config)  # columns <band>_0
+
+:func:`~mgcs_pytools.statistical_membership.query_irsa` returns the values of Schlafly &
+Finkbeiner (2011), the same as the NED extinction calculator. The foreground value is assigned
+to the stars with ``delta_ebv = 0``. Keep in mind that:
+
+- all-sky maps have a resolution of about 6 arcmin, larger than an HST field, so they cannot
+  replace the differential correction;
+- they give the dust along the whole line of sight, and within about 5 degrees of the Galactic
+  plane they are not reliable;
+- the extinction ratios are constant, while at high reddening those of wide filters change
+  with the reddening itself.
+
 Convergence
 ~~~~~~~~~~~
 
