@@ -150,6 +150,13 @@ class ParametersPage(QWidget):
             "Total reddening toward the cluster, for the dereddened magnitudes. The membership "
             "does not depend on it."
         )
+        note = QLabel(
+            "Used only after the run, for the dereddened CMDs and the columns <band>_0 of the "
+            "exported catalog: the membership does not depend on it. Query NED also sets the "
+            "extinction ratios of the two bands, which the differential reddening does use.",
+            wordWrap=True,
+            textFormat=Qt.TextFormat.PlainText,
+        )
         self.foreground_form = self._form(ReddeningParams, ("ebv_foreground",), "reddening.")
         self._editor(self.foreground_form, "ebv_foreground").textEdited.connect(self._on_ebv_typed)
         self.irsa_button = QPushButton("Query IRSA")
@@ -178,6 +185,7 @@ class ParametersPage(QWidget):
         row.addWidget(self.map_button)
         row.addWidget(self.foreground_status, stretch=1)
         layout = QVBoxLayout(box)
+        layout.addWidget(note)
         layout.addWidget(self.foreground_form)
         layout.addLayout(row)
         return box
