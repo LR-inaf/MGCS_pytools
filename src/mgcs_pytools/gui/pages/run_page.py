@@ -229,7 +229,7 @@ class RunPage(QWidget):
         )
         self.summary.setText(
             f"<b>{len(self._target):,}</b> target stars, <b>{len(self._parallel):,}</b> "
-            f"parallel-field stars · bands {c.columns.target_band1} / {c.columns.target_band2}"
+            f"field stars · bands {c.columns.target_band1} / {c.columns.target_band2}"
             f" · membership {method}, {c.grid_realizations} grid(s) per region, "
             f"{c.min_star_per_cell} stars per cell · up to {c.max_iter} iterations."
         )

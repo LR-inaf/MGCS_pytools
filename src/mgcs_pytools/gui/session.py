@@ -17,7 +17,8 @@ from mgcs_pytools.mcmc.config import MixtureConfig
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
 
 SESSION_SUFFIX = ".mgcs.json"
-SESSION_VERSION = 1
+SESSION_VERSION = 2
+"""Version 2 added the field stars selected by position (``config.field_selection``)."""
 
 
 @dataclass

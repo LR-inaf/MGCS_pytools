@@ -16,7 +16,7 @@ Run it with:  python {name}
 from mgcs_pytools.io import {io_names}
 from mgcs_pytools.statistical_membership import (
     PhotometricConfig,
-    compute_statistical_membership,
+    compute_statistical_membership,{split_name}
 )
 '''
 
@@ -56,7 +56,10 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
     """
     config: dict[str, Any] = session.config.to_dict()
     lines = ["", "# catalogs"]  # the header (first line) is added when the imports are known
-    if session.parallel_same_file:
+    spatial = session.config.field_selection.is_spatial
+    if spatial:
+        lines += _read_lines("catalog", session.target)
+    elif session.parallel_same_file:
         lines.append(f"catalog = {_read_call(session.target)}")
         lines += _read_lines("target", session.target, raw="catalog")
         lines += _read_lines("parallel", session.parallel, raw="catalog")
@@ -64,12 +67,21 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
         lines += _read_lines("target", session.target)
         lines += _read_lines("parallel", session.parallel)
     used = [n for n in _IO_NAMES if any(f"{n}(" in line for line in lines)] + ["write_catalog"]
-    lines[0] = _HEADER.format(name=name, io_names=", ".join(used))
+    split_name = "\n    split_catalog," if spatial else ""
+    lines[0] = _HEADER.format(name=name, io_names=", ".join(used), split_name=split_name)
     lines += [
         "",
         "# configuration (see the parameter reference of the documentation)",
         f"config = PhotometricConfig.from_dict({_pretty(config)})",
         "",
+    ]
+    if spatial:
+        lines += [
+            "# target and field stars, separated by position",
+            "split = split_catalog(catalog, config)",
+            "target, parallel, config = split.target, split.field, split.config",
+        ]
+    lines += [
         "result = compute_statistical_membership(target, parallel, **config.pipeline_kwargs())",
         f"write_catalog(result, {output!r}, overwrite=True)",
         "print(",

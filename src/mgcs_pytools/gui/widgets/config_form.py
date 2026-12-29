@@ -170,3 +170,7 @@ class ConfigForm(QWidget):
         """Enable or disable the editor (and its label) of a field."""
         self.editors[name].setEnabled(enabled)
         self.labels[name].setEnabled(enabled)
+
+    def set_visible(self, name: str, visible: bool) -> None:
+        """Show or hide the row of a field."""
+        self.layout_.setRowVisible(self.labels[name], visible)

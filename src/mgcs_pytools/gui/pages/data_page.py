@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import html
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import numpy as np
 import pandas as pd
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QFormLayout,
@@ -17,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QSplitter,
+    QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -26,12 +26,15 @@ from mgcs_pytools.io import guess_columns
 from mgcs_pytools.plotting._figure import cmd_labels
 from mgcs_pytools.statistical_membership.config import (
     ColumnMapping,
+    FieldSelection,
     PhotometricConfig,
     ValidationIssue,
 )
+from mgcs_pytools.statistical_membership.field_selection import CatalogSplit, split_catalog
 
 from ..session import Session
 from ..widgets.catalog_panel import CatalogPanel
+from ..widgets.field_region import FieldRegionEditor
 from ..widgets.mpl_canvas import MplCanvas
 
 TARGET_HELP = (
@@ -42,6 +45,18 @@ PARALLEL_HELP = (
     "Catalog of the parallel (control) field, used to estimate the field-star contamination. "
     "It may be the same file as the target, with a different row selection."
 )
+FIELD_SOURCES = {
+    "separate": ("Separate file", "The parallel field is another catalog file."),
+    "query": (
+        "Target file, selected by rows",
+        "The target file also contains the parallel field: select its stars with a different "
+        "row selection (e.g. HST catalogs with both fields).",
+    ),
+    "position": (
+        "Target file, selected by position",
+        "No parallel field: take the field stars from the outskirts of the target catalog.",
+    ),
+}
 _TARGET_ROLES = ("ra", "dec", "target_band1", "target_band2", "target_err1", "target_err2")
 _PARALLEL_ROLES = ("field_band1", "field_band2")
 _FRAME_LABELS = {
@@ -67,25 +82,40 @@ class DataPage(QWidget):
         self._ready = False
         self.target = CatalogPanel("Target catalog", TARGET_HELP)
         self.parallel = CatalogPanel("Parallel field catalog", PARALLEL_HELP)
-        self.same_file = QCheckBox("Parallel field stars are in the target file")
-        self.same_file.setToolTip(
-            "Use the target file for the parallel field too, selecting its stars with a "
-            "different row selection (e.g. HST catalogs with both fields)."
-        )
-        self.same_file.toggled.connect(self._on_same_file)
+        self.region_editor = FieldRegionEditor()
+        self.source_combo = QComboBox()
+        for key, (label, tip) in FIELD_SOURCES.items():
+            self.source_combo.addItem(label, key)
+            self.source_combo.setItemData(
+                self.source_combo.count() - 1, tip, Qt.ItemDataRole.ToolTipRole
+            )
+        self.source_combo.setToolTip("Where the field stars come from.")
+        self._minstars = PhotometricConfig().minstars
+        self._split_cache: tuple[pd.DataFrame, str, CatalogSplit] | None = None
+        self._editor_key: tuple[object, ...] | None = None
         self._preview_timer = QTimer(self, singleShot=True, interval=400)
         self._preview_timer.timeout.connect(self.update_preview)
+        self._region_timer = QTimer(self, singleShot=True, interval=300)
+        self._region_timer.timeout.connect(self.refresh)
         self._build()
+        self.source_combo.currentIndexChanged.connect(self._on_source)
+        self.region_editor.changed.connect(self._region_timer.start)
         self.target.changed.connect(self._on_target_changed)
         self.parallel.changed.connect(self._on_catalogs_changed)
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
         catalogs = QWidget()
-        left = QVBoxLayout(catalogs)
+        left = self._left = QVBoxLayout(catalogs)
         left.addWidget(self.target, stretch=1)
-        left.addWidget(self.same_file)
-        left.addWidget(self.parallel, stretch=1)
+        source = QHBoxLayout()
+        source.addWidget(QLabel("Field stars:"))
+        source.addWidget(self.source_combo, stretch=1)
+        left.addLayout(source)
+        self.field_stack = QStackedWidget()
+        self.field_stack.addWidget(self.parallel)
+        self.field_stack.addWidget(self.region_editor)
+        left.addWidget(self.field_stack, stretch=2)
 
         mapping = self._build_mapping()
         self.issues = QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText)
@@ -123,16 +153,38 @@ class DataPage(QWidget):
         self.scale_spin = QDoubleSpinBox(decimals=6, minimum=1e-6, maximum=1e6, value=1.0)
         self.scale_spin.setSuffix(" arcsec / unit")
         self.scale_spin.setToolTip(meta["coordinate_scale"]["help"])
+        self.scale_spin.valueChanged.connect(self._on_mapping_changed)
         form.addRow("Coordinate frame:", self.frame_combo)
         form.addRow("Coordinate scale:", self.scale_spin)
         self._on_frame_changed()
         return box
 
     # ------------------------------------------------------------------ events
-    def _on_same_file(self, checked: bool) -> None:
-        self.parallel.set_file_controls_enabled(not checked)
-        if checked:
+    def field_source(self) -> str:
+        """Where the field stars come from (a key of :data:`FIELD_SOURCES`)."""
+        return str(self.source_combo.currentData())
+
+    def set_field_source(self, source: str) -> None:
+        """Choose where the field stars come from."""
+        self.source_combo.setCurrentIndex(self.source_combo.findData(source))
+
+    def _by_position(self) -> bool:
+        return self.field_source() == "position"
+
+    def _on_source(self) -> None:
+        source = self.field_source()
+        self.field_stack.setCurrentWidget(
+            self.region_editor if self._by_position() else self.parallel
+        )
+        # the map of the regions needs the room of the table preview
+        self.target.preview.setVisible(not self._by_position())
+        self._left.setStretchFactor(self.target, 0 if self._by_position() else 1)
+        for role in _PARALLEL_ROLES:  # by position, the bands are those of the target
+            self.column_combos[role].setEnabled(not self._by_position())
+        self.parallel.set_file_controls_enabled(source != "query")
+        if source == "query":
             self._share_target_file()
+        self._on_catalogs_changed()
 
     def _share_target_file(self) -> None:
         loaded = self.target.loaded_file()
@@ -141,21 +193,115 @@ class DataPage(QWidget):
             self.parallel.set_loaded(*loaded, raw)
 
     def _on_target_changed(self) -> None:
-        if self.same_file.isChecked() and self.target.raw() is not self.parallel.raw():
+        if self.field_source() == "query" and self.target.raw() is not self.parallel.raw():
             self._share_target_file()
         self._on_catalogs_changed()
 
     def _on_catalogs_changed(self) -> None:
         self._refresh_column_choices()
-        self._validate()
-        self._preview_timer.start()
+        self._on_mapping_changed()
 
     def _on_mapping_changed(self) -> None:
+        self._update_region_map()
         self._validate()
         self._preview_timer.start()
 
     def _on_frame_changed(self) -> None:
         self.scale_spin.setEnabled(self.frame_combo.currentData() != "sky")
+        if self._by_position():
+            self._on_mapping_changed()
+
+    def refresh(self) -> None:
+        """Validate and draw the current state now."""
+        self._region_timer.stop()
+        self._validate()
+        self.update_preview()
+
+    # ------------------------------------------------------------------ field by position
+    def _update_region_map(self) -> None:
+        """Pass the star positions to the region editor, when they change."""
+        if not self._by_position():
+            return
+        df, mapping = self.target.selected(), self.column_mapping()
+        frame, scale = self.frame_combo.currentData(), self.scale_spin.value()
+        key = (id(df), mapping.ra, mapping.dec, frame, scale)
+        if key == self._editor_key:
+            return
+        self._editor_key = key
+        if df is None or mapping.ra not in df or mapping.dec not in df:
+            self.region_editor.clear_data()
+            return
+        x, y = (pd.to_numeric(df[c], errors="coerce") for c in (mapping.ra, mapping.dec))
+        self.region_editor.set_data(x.to_numpy(), y.to_numpy(), frame, scale)
+
+    def field_selection(self) -> FieldSelection:
+        """Field selection of the page (the radii are kept with the other sources)."""
+        selection = self.region_editor.selection()
+        return selection if self._by_position() else replace(selection, mode="parallel")
+
+    def _page_config(self) -> PhotometricConfig:
+        """Configuration with the settings of this page."""
+        return PhotometricConfig(
+            columns=self.column_mapping(),
+            coordinate_frame=self.frame_combo.currentData(),
+            coordinate_scale=self.scale_spin.value(),
+            center=self.region_editor.center() if self._by_position() else None,
+            field_selection=self.field_selection(),
+            minstars=self._minstars,
+        )
+
+    def split(self) -> CatalogSplit:
+        """Target and field stars separated by position (computed again when needed).
+
+        Raises
+        ------
+        ValueError, KeyError
+            If the catalog, the columns or the regions are not valid.
+        """
+        df, config = self.target.selected(), self._page_config()
+        if df is None:
+            raise ValueError("Load the target catalog.")
+        key = config.to_json()
+        if (
+            self._split_cache is None
+            or self._split_cache[0] is not df
+            or self._split_cache[1] != key
+        ):
+            self._split_cache = (df, key, split_catalog(df, config))
+        return self._split_cache[2]
+
+    def catalogs(self) -> tuple[pd.DataFrame | None, pd.DataFrame | None]:
+        """Target and field stars (None when not available)."""
+        if not self._by_position():
+            return self.target.selected(), self.parallel.selected()
+        try:
+            split = self.split()
+        except (KeyError, ValueError):
+            return None, None
+        return split.target, split.field
+
+    def resolved(self, config: PhotometricConfig) -> PhotometricConfig:
+        """``config`` with the field area and center computed from the regions.
+
+        It is returned unchanged with a parallel field.
+        """
+        self._minstars = config.minstars
+        if not self._by_position():
+            return config
+        try:
+            computed = self.split().config
+        except (KeyError, ValueError):
+            return config
+        return replace(config, parallel_fov=computed.parallel_fov, center=computed.center)
+
+    def split_issues(self) -> list[ValidationIssue]:
+        """Warnings about the regions (none with a parallel field)."""
+        if not self._by_position():
+            return []
+        try:
+            return list(self.split().issues)
+        except (KeyError, ValueError) as exc:
+            return [ValidationIssue("field_selection", str(exc))]
 
     # ------------------------------------------------------------------ columns
     def _refresh_column_choices(self) -> None:
@@ -204,6 +350,8 @@ class DataPage(QWidget):
 
     def issues_list(self) -> list[ValidationIssue]:
         """Problems that prevent (errors) or may affect (warnings) the analysis."""
+        if self._by_position():
+            return self._position_issues()
         target, parallel = self.target.selected(), self.parallel.selected()
         if target is None or parallel is None:
             return [ValidationIssue("catalogs", "Load the target and the parallel field catalogs.")]
@@ -225,9 +373,44 @@ class DataPage(QWidget):
             issues.append(ValidationIssue("catalogs", "A row selection keeps no stars."))
         return issues
 
+    def _position_issues(self) -> list[ValidationIssue]:
+        """Problems of a catalog whose field stars are selected by position."""
+        self.region_editor.status.setText("")
+        catalog, mapping = self.target.selected(), self.column_mapping()
+        if catalog is None:
+            return [ValidationIssue("catalogs", "Load the target catalog.")]
+        unset = [
+            f.metadata["label"]
+            for f in fields(ColumnMapping)
+            if f.name in _TARGET_ROLES and not getattr(mapping, f.name)
+        ]
+        if unset:
+            return [ValidationIssue("columns", "Choose the columns: " + ", ".join(unset) + ".")]
+        config = self._page_config()
+        issues = self.region_editor.issues_list() + config.field_selection.validate()
+        issues += config.validate_catalogs(catalog, catalog)
+        if any(i.severity == "error" for i in issues):
+            return issues
+        issues += self.split_issues()
+        target, field = self.catalogs()
+        if target is None or field is None:
+            return issues
+        area = self.split().field_area
+        self.region_editor.status.setText(
+            f"{len(target):,} target stars, {len(field):,} field stars, field area "
+            f"{area:.4g} deg^2 ({area * 3600:.2f} arcmin^2)."
+        )
+        bands = [mapping.target_band1, mapping.target_band2]
+        issues += _nan_warnings(target, mapping.target_columns(), "target")
+        issues += _nan_warnings(field, bands, "field")
+        issues += _sentinel_warnings(target, bands, "target")
+        issues += _error_warnings(target, [mapping.target_err1, mapping.target_err2])
+        issues += _sentinel_warnings(field, bands, "field")
+        return issues
+
     def _selection_issues(self, mapping: ColumnMapping) -> list[ValidationIssue]:
         """With a shared file, the target and parallel rows must be selected differently."""
-        if not self.same_file.isChecked():
+        if self.field_source() != "query":
             return []
         if self.target.query_edit.text().strip() != self.parallel.query_edit.text().strip():
             return []
@@ -247,31 +430,25 @@ class DataPage(QWidget):
 
     # ------------------------------------------------------------------ preview
     def update_preview(self) -> None:
-        """Draw the target and parallel-field CMDs with the mapped magnitudes."""
+        """Draw the target and field CMDs with the mapped magnitudes."""
         fig = self.canvas.clear()
-        target, parallel, mapping = (
-            self.target.selected(),
-            self.parallel.selected(),
-            self.column_mapping(),
-        )
-        roles_ok = all(
-            getattr(mapping, r)
-            for r in ("target_band1", "target_band2", "field_band1", "field_band2")
-        )
-        if target is None or parallel is None or not roles_ok:
+        mapping = self.column_mapping()
+        target, parallel = self.catalogs()
+        b1, b2 = mapping.target_band1, mapping.target_band2
+        f1, f2 = self._page_config().field_bands()
+        if target is None or parallel is None or not all((b1, b2, f1, f2)):
             self.canvas.draw()
             return
         ax_t, ax_p = fig.subplots(1, 2, sharex=True, sharey=True)
         labels = cmd_labels(mapping.target_band1, mapping.target_band2)
-        b1, b2 = mapping.target_band1, mapping.target_band2
-        f1, f2 = mapping.field_band1, mapping.field_band2
+        name = "Field" if self._by_position() else "Parallel field"
         try:
             plotting.plot_cmd(
                 target[b1], target[b2], ax_t, title=f"Target ({len(target):,})", **labels
             )
             plotting.plot_cmd(
                 parallel[f1], parallel[f2], ax_p, inverty=False,
-                title=f"Parallel field ({len(parallel):,})", **labels,
+                title=f"{name} ({len(parallel):,})", **labels,
             )  # fmt: skip
             ax_t.set(**robust_cmd_limits(target[b1], target[b2]))
         except (KeyError, ValueError, TypeError):
@@ -280,6 +457,7 @@ class DataPage(QWidget):
 
     def refresh_plots(self) -> None:
         """Redraw after a change of theme."""
+        self.region_editor.redraw()
         self.update_preview()
 
     # ------------------------------------------------------------------ session
@@ -287,21 +465,29 @@ class DataPage(QWidget):
         """Write the state of the page into ``session``."""
         session.target = self.target.source()
         session.parallel = self.parallel.source()
-        session.parallel_same_file = self.same_file.isChecked()
+        session.parallel_same_file = self.field_source() == "query"
         session.config.columns = self.column_mapping()
         session.config.coordinate_frame = self.frame_combo.currentData()
         session.config.coordinate_scale = self.scale_spin.value()
+        session.config.field_selection = self.field_selection()
+        if self._by_position():  # the area and the default center are computed when needed
+            session.config.center = self.region_editor.center()
+            session.config.parallel_fov = None
 
     def load_session(self, session: Session) -> None:
         """Restore the page from ``session`` (catalogs are read in the background)."""
-        self.same_file.setChecked(session.parallel_same_file)
+        selection = session.config.field_selection
+        self._minstars = session.config.minstars
+        self.region_editor.set_selection(selection, session.config.center)
+        source = "query" if session.parallel_same_file else "separate"
+        self.set_field_source("position" if selection.is_spatial else source)
         self.set_column_mapping(session.config.columns)
         self.frame_combo.setCurrentIndex(
             max(0, self.frame_combo.findData(session.config.coordinate_frame))
         )
         self.scale_spin.setValue(session.config.coordinate_scale)
         self.target.set_source(session.target)
-        self.parallel.set_source(session.parallel, load=not session.parallel_same_file)
+        self.parallel.set_source(session.parallel, load=self.field_source() == "separate")
 
 
 def robust_cmd_limits(band1: pd.Series, band2: pd.Series) -> dict[str, tuple[float, float]]:

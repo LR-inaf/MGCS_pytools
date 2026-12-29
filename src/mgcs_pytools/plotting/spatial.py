@@ -150,6 +150,7 @@ def plot_spatial_regions(
     highlight: int | None = None,
     frame: str = "sky",
     ax: Axes | None = None,
+    field: tuple[ArrayLike, ArrayLike] | None = None,
 ) -> Figure:
     """Concentric spatial regions of the decontamination, over the target stars.
 
@@ -168,6 +169,9 @@ def plot_spatial_regions(
         is ``"sky"``.
     ax : matplotlib.axes.Axes, optional
         Axes to plot on. If None, a new figure is created.
+    field : tuple of array-like or None, optional
+        Tangent-plane coordinates [arcsec] of the field stars, when they come from the same
+        catalog as the target. Default is None.
 
     Returns
     -------
@@ -176,6 +180,12 @@ def plot_spatial_regions(
     """
     fig, ax = axes_or_new(ax, figsize=(7, 7))
     ax.scatter(as_array(xi), as_array(eta), s=1, lw=0, color=foreground(), alpha=0.25)
+    if field is not None:
+        ax.scatter(
+            as_array(field[0]), as_array(field[1]), s=1, lw=0, color="tab:blue", alpha=0.5,
+            label="field stars",
+        )  # fmt: skip
+        ax.legend(loc="upper right", markerscale=5, fontsize=8)
     for i, region in enumerate(regions):
         selected = i == highlight
         for part in getattr(region, "geoms", [region]):

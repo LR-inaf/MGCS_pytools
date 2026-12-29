@@ -5,6 +5,7 @@ import pytest
 from mgcs_pytools.statistical_membership.coordinates import (
     footprint_area,
     frame_center,
+    from_tangent_arcsec,
     to_tangent_arcsec,
 )
 from mgcs_pytools.statistical_membership.membership import spatial_groupby
@@ -114,3 +115,18 @@ def test_footprint_area_of_a_square_field() -> None:
         (1000 * pix / 3600) ** 2, rel=0.01
     )
     assert footprint_area([1.0, 2.0], [1.0, 2.0]) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("frame", "scale", "center", "x", "y"),
+    [
+        ("sky", 1.0, (0.001, 60.0), [359.95, 0.05], [59.98, 60.03]),
+        ("sky", 1.0, (150.0, -89.9), [150.2, 20.0], [-89.95, -89.99]),
+        ("detector", 0.05, (2048.0, 1024.0), [0.0, 4096.0], [10.0, 2000.0]),
+    ],
+)
+def test_tangent_plane_can_be_inverted(frame, scale, center, x, y) -> None:
+    xi, eta = to_tangent_arcsec(np.array(x), np.array(y), center, frame, scale)
+    x_back, y_back = from_tangent_arcsec(xi, eta, center, frame, scale)
+    np.testing.assert_allclose(x_back, x, atol=1e-9)
+    np.testing.assert_allclose(y_back, y, atol=1e-9)

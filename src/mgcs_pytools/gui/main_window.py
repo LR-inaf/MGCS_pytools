@@ -39,7 +39,7 @@ from .widgets.mpl_canvas import MplCanvas
 
 STEPS = ("1. Data", "2. Parameters", "3. Region of interest", "4. Run", "5. Results")
 STEP_TIPS = (
-    "Load the target and parallel-field catalogs and choose their columns.",
+    "Load the catalogs, choose their columns and where the field stars come from.",
     "Set the reddening and decontamination parameters.",
     "Draw the region of the main sequence used as reference for the reddening correction.",
     "Run the iterative reddening correction and decontamination.",
@@ -157,14 +157,15 @@ class MainWindow(QMainWindow):
     def go_to_step(self, row: int) -> None:
         """Show a step, after passing it the current state of the previous ones."""
         session = self.current_session()
-        config = session.config
-        target, parallel = self.data_page.target.selected(), self.data_page.parallel.selected()
+        config = self.data_page.resolved(session.config)
+        target, parallel = self.data_page.catalogs()
         if row == PARAMETERS:
             self.parameters_page.set_context(parallel, config)
         elif row == ROI:
             self.roi_page.set_data(target, config)
         elif row == RUN:
-            self.run_page.set_inputs(target, parallel, config, self._parse_issues)
+            issues = self._parse_issues + self.data_page.split_issues()
+            self.run_page.set_inputs(target, parallel, config, issues)
         self.pages.setCurrentIndex(row)
         if self.steps.currentRow() != row:
             self.steps.setCurrentRow(row)
@@ -350,7 +351,8 @@ class MainWindow(QMainWindow):
     def _on_running(self, running: bool) -> None:
         if running:
             self._run_session = copy.deepcopy(self.current_session())
-            self._run_parallel = self.data_page.parallel.selected()
+            self._run_session.config = self.data_page.resolved(self._run_session.config)
+            self._run_parallel = self.data_page.catalogs()[1]
             self.statusBar().showMessage("Analysis running…")
         else:
             self.statusBar().clearMessage()

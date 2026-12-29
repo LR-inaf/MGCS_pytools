@@ -190,7 +190,7 @@ class ResultsPage(QWidget):
         self.region_combo = QComboBox()
         self.region_combo.setToolTip("Region whose CMD and Voronoi grid are shown (or click it).")
         self.region_combo.currentIndexChanged.connect(self._on_region)
-        self.show_field = QCheckBox("Parallel-field stars")
+        self.show_field = QCheckBox("Field stars")
         self.show_field.setToolTip("Overlay the parallel-field stars on the CMD of the region.")
         self.show_field.toggled.connect(self._on_region)
         self.regions_note = QLabel(wordWrap=True)
@@ -356,19 +356,23 @@ class ResultsPage(QWidget):
             self._result, c.columns.ra, c.columns.dec, c.coordinate_frame, c.coordinate_scale,
             c.center,
         )  # fmt: skip
+        field_stars = None
+        if c.field_selection.is_spatial and self._parallel is not None:  # same sky area
+            field_stars = project_catalog(
+                self._parallel, c.columns.ra, c.columns.dec, c.coordinate_frame,
+                c.coordinate_scale, c.center,
+            )  # fmt: skip
         plotting.plot_spatial_regions(
-            xi, eta, d.regions, highlight=k, frame=c.coordinate_frame, ax=ax_map
-        )
+            xi, eta, d.regions, highlight=k, frame=c.coordinate_frame, ax=ax_map,
+            field=field_stars,
+        )  # fmt: skip
         self._regions_map = ax_map
         ax_grid = fig.add_subplot(grid_spec[1])
         grid = d.grids.get(k)
         if grid is not None:
             field = None
             if self.show_field.isChecked() and self._parallel is not None:
-                f1, f2 = (
-                    self._parallel[c.columns.field_band1],
-                    self._parallel[c.columns.field_band2],
-                )
+                f1, f2 = (self._parallel[band] for band in c.field_bands())
                 field = np.column_stack((f1 - f2, f1))
             plotting.plot_region_grid(
                 grid, field_points=field, ax=ax_grid, blabel=c.columns.target_band1,
@@ -418,7 +422,7 @@ class ResultsPage(QWidget):
         assert self._result is not None and self._parallel is not None
         c = self.config.columns
         b1, b2 = self._result[c.target_band1 + "_drcorr"], self._result[c.target_band2 + "_drcorr"]
-        f1, f2 = self._parallel[c.field_band1], self._parallel[c.field_band2]
+        f1, f2 = (self._parallel[band] for band in self.config.field_bands())
         labels: dict[str, Any] = {"blabel": c.target_band1, "vlabel": c.target_band2}
         return b1, b2, f1, f2, labels
 

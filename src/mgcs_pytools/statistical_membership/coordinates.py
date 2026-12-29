@@ -92,6 +92,43 @@ def to_tangent_arcsec(
     return (x - center[0]) * scale, (y - center[1]) * scale
 
 
+def from_tangent_arcsec(
+    xi: NDArray,
+    eta: NDArray,
+    center: tuple[float, float],
+    frame: str = "sky",
+    scale: float = 1.0,
+) -> tuple[NDArray, NDArray]:
+    """Inverse of :func:`to_tangent_arcsec`.
+
+    Parameters
+    ----------
+    xi, eta : NDArray
+        Tangent-plane coordinates [arcsec].
+    center : tuple of float
+        Projection center, in the units of the output.
+    frame : {"sky", "tangent", "detector"}, optional
+        Coordinate frame of the output. Default is ``"sky"``.
+    scale : float, optional
+        Arcseconds per output unit (ignored for ``"sky"``). Default is 1.
+
+    Returns
+    -------
+    x, y : NDArray
+        Coordinates in the original frame (RA in [0, 360) deg for ``"sky"``).
+    """
+    xi = np.asarray(xi, dtype=float)
+    eta = np.asarray(eta, dtype=float)
+    if frame != "sky":
+        return xi / scale + center[0], eta / scale + center[1]
+    u, v = xi / ARCSEC_PER_RAD, eta / ARCSEC_PER_RAD
+    d0 = np.deg2rad(center[1])
+    w = np.cos(d0) - v * np.sin(d0)
+    ra = center[0] + np.rad2deg(np.arctan2(u, w))
+    dec = np.rad2deg(np.arctan2(np.sin(d0) + v * np.cos(d0), np.hypot(u, w)))
+    return ra % 360.0, dec
+
+
 def _gnomonic(ra: NDArray, dec: NDArray, ra0: float, dec0: float) -> tuple[NDArray, NDArray]:
     """Gnomonic (TAN) projection of RA/Dec [deg] around (ra0, dec0), in arcsec."""
     a = np.deg2rad(ra - ra0)
