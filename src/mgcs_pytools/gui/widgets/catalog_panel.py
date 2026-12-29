@@ -126,7 +126,7 @@ class CatalogPanel(QGroupBox):
         file_row = QHBoxLayout()
         file_row.addWidget(self.path_edit)
         file_row.addWidget(self.browse)
-        form = QFormLayout()
+        form = self._form = QFormLayout()
         form.addRow("File:", file_row)
         form.addRow("Table:", self.table_combo)
         form.addRow("Row selection:", self.query_edit)
@@ -139,7 +139,7 @@ class CatalogPanel(QGroupBox):
 
     # ------------------------------------------------------------------ loading
     def _choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, f"Open {self.title()} catalog", "", FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open catalog", "", FILE_FILTER)
         if path:
             self.open_file(path)
 
@@ -180,6 +180,7 @@ class CatalogPanel(QGroupBox):
         if current:
             self.table_combo.setCurrentText(current)
         self.table_combo.setEnabled(len(tables) > 1)
+        self._form.setRowVisible(self.table_combo, bool(tables))  # only FITS and HDF5
         self.table_combo.blockSignals(False)
 
     def _set_busy(self, busy: bool, message: str = "") -> None:

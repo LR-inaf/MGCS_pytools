@@ -243,6 +243,10 @@ def spatial_groupby(
     coordinate_scale: float = 1.0,
     parallel_fov: float | None = None,
     center: tuple[float, float] | None = None,
+    field_racol: str | None = None,
+    field_deccol: str | None = None,
+    field_coordinate_frame: str | None = None,
+    field_coordinate_scale: float = 1.0,
 ) -> tuple[list[DataFrame], list[Polygon], Polygon]:
     """Group stars in the cluster dataframe by their spatial location.
 
@@ -280,6 +284,15 @@ def spatial_groupby(
         Center of the concentric regions, in the units of ``racol``/``deccol`` (e.g. the
         cluster center from the literature). Default is None (center of the bounding box
         of the cluster catalog).
+    field_racol, field_deccol : str or None, optional
+        Position columns of ``df_field``. Default is None (the same names as in
+        ``df_cluster``).
+    field_coordinate_frame : {"sky", "tangent", "detector"} or None, optional
+        Frame of the positions of ``df_field``. Default is None (frame and scale of
+        ``df_cluster``).
+    field_coordinate_scale : float, optional
+        Arcseconds per coordinate unit of ``df_field``, used with ``field_coordinate_frame``.
+        Default is 1.
 
     Returns
     -------
@@ -290,7 +303,15 @@ def spatial_groupby(
     fov : Polygon
         Convex hull of the cluster star positions in the same frame.
     """
-    xi_f, eta_f = project_catalog(df_field, racol, deccol, coordinate_frame, coordinate_scale)
+    if field_coordinate_frame is None:
+        field_coordinate_frame, field_coordinate_scale = coordinate_frame, coordinate_scale
+    xi_f, eta_f = project_catalog(
+        df_field,
+        field_racol or racol,
+        field_deccol or deccol,
+        field_coordinate_frame,
+        field_coordinate_scale,
+    )
     star_density = _field_density(xi_f, eta_f, parallel_fov)
     min_area = minstars / star_density
     logger.info(f"Star density: {star_density:.4f} stars / arcsec^2")
@@ -659,6 +680,10 @@ def compute_statistical_membership(
     center: tuple[float, float] | None = None,
     progress_callback: ProgressCallback | None = None,
     should_stop: StopCallback | None = None,
+    field_racol: str | None = None,
+    field_deccol: str | None = None,
+    field_coordinate_frame: str | None = None,
+    field_coordinate_scale: float = 1.0,
 ) -> DataFrame:
     """Compute the statistical membership of stars in a cluster field.
 
@@ -773,6 +798,15 @@ def compute_statistical_membership(
     should_stop : callable or None, optional
         Called before every iteration and group; if it returns True the computation
         stops with :class:`PipelineCancelled`. Default is None.
+    field_racol, field_deccol : str or None, optional
+        Position columns of ``df_field``. Default is None (the same names as in
+        ``df_cluster``).
+    field_coordinate_frame : {"sky", "tangent", "detector"} or None, optional
+        Frame of the positions of ``df_field``. Default is None (frame and scale of
+        ``df_cluster``).
+    field_coordinate_scale : float, optional
+        Arcseconds per coordinate unit of ``df_field``, used with ``field_coordinate_frame``.
+        Default is 1.
 
     Returns
     -------
@@ -802,6 +836,10 @@ def compute_statistical_membership(
         coordinate_scale=coordinate_scale,
         parallel_fov=parallel_fov,
         center=center,
+        field_racol=field_racol,
+        field_deccol=field_deccol,
+        field_coordinate_frame=field_coordinate_frame,
+        field_coordinate_scale=field_coordinate_scale,
     )
 
     # center used by the legacy reddening map plot (plot_dred)
