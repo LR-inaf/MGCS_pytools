@@ -24,11 +24,15 @@ rows is shown in each tab.
 
 **Row selection**
    A ``pandas`` query that keeps only some rows, for example
-   ``m6061c > 0 and oktot == 1``. Column names are those shown in the preview.
+   ``mag1 > 0 and flag == 1``. Column names are those shown in the preview.
 
 **Missing-value codes**
    Values that mean "no measurement", written as ``column = value`` pairs separated by
-   commas (``sm6061 = 10, m6061c = 0``). They become NaN before the row selection.
+   commas (``mag1 = 99.99, err1 = 9.99``). They become NaN before the row selection.
+
+While you type in these two fields, the columns that match are listed under the cursor. Press
+:kbd:`Tab` to insert the first one, or choose another with the arrows and :kbd:`Enter`. Names
+that a query cannot contain as they are, such as ``E(B-V)``, are quoted with backticks.
 
 .. _gui-field-stars:
 
