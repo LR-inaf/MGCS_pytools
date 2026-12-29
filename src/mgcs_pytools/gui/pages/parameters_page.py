@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 import html
-from dataclasses import fields
+from dataclasses import fields, replace
 
 import pandas as pd
 from PySide6.QtCore import Qt, Signal
@@ -115,11 +115,12 @@ class ParametersPage(QWidget):
         return box
 
     def _regions_box(self) -> QGroupBox:
-        box = QGroupBox("Parallel field and spatial regions")
+        box = QGroupBox("Field area and spatial regions")
         box.setToolTip(
             "The target is divided in concentric regions, each containing the expected "
-            "number of parallel-field stars."
+            "number of field stars."
         )
+        self.computed_field = QLabel(wordWrap=True)
         self.regions_form = self._form(PhotometricConfig, ("parallel_fov", "minstars"))
         self.footprint_button = QPushButton("Estimate from the parallel-field stars")
         self.footprint_button.setToolTip(
@@ -145,7 +146,11 @@ class ParametersPage(QWidget):
         center_label = QLabel(meta["label"] + ":")
         center_label.setToolTip(meta["help"])
         extra.addRow(center_label, center)
+        self._regions_extra = extra
+        self._center_label = center_label
+        self._estimate_row = estimate
         layout = QVBoxLayout(box)
+        layout.addWidget(self.computed_field)
         layout.addWidget(self.regions_form)
         layout.addLayout(extra)
         return box
@@ -218,6 +223,8 @@ class ParametersPage(QWidget):
     def set_config(self, config: PhotometricConfig) -> None:
         """Show the values of ``config``."""
         self._config = copy.deepcopy(config)
+        if config.field_selection.is_spatial:  # from step 1: not copied to the hidden inputs
+            config = replace(config, parallel_fov=None, center=None)
         for form in (self.extinction_form, self.dr_form):
             form.set_values(config.reddening)
         for form in (self.regions_form, self.grid_form, self.reference_form):
@@ -229,7 +236,12 @@ class ParametersPage(QWidget):
         self._update_state()
 
     def update_config(self, config: PhotometricConfig) -> list[ValidationIssue]:
-        """Write the edited values into ``config``; return the unparsable values."""
+        """Write the edited values into ``config``; return the unparsable values.
+
+        With field stars selected by position, the field area and the center belong to
+        step 1 and are left as they are.
+        """
+        step1 = config.parallel_fov, config.center
         issues = []
         for form in (self.extinction_form, self.dr_form):
             issues += form.apply_to(config.reddening)
@@ -239,6 +251,9 @@ class ParametersPage(QWidget):
             config.center = self._center()
         except ValueError as exc:
             issues.append(ValidationIssue("center", str(exc)))
+        if config.field_selection.is_spatial:
+            config.parallel_fov, config.center = step1
+            issues = [i for i in issues if i.field not in ("parallel_fov", "center")]
         return issues
 
     def _center(self) -> tuple[float, float] | None:
@@ -259,7 +274,10 @@ class ParametersPage(QWidget):
             columns=current.columns,
             coordinate_frame=current.coordinate_frame,
             coordinate_scale=current.coordinate_scale,
+            field_selection=current.field_selection,
         )
+        if current.field_selection.is_spatial:
+            recommended.parallel_fov, recommended.center = current.parallel_fov, current.center
         recommended.reddening.to_mag = current.reddening.to_mag
         recommended.reddening.to_color = current.reddening.to_color
         recommended.reddening.roi = current.reddening.roi
@@ -286,12 +304,15 @@ class ParametersPage(QWidget):
 
     # ------------------------------------------------------------------ parallel field
     def set_context(self, parallel: pd.DataFrame | None, config: PhotometricConfig) -> None:
-        """Settings of the other steps (columns, coordinates, turn-off and ROI) and the
-        parallel-field stars, used by the validation and by the area estimate."""
+        """Settings of the other steps (columns, coordinates, field selection, turn-off and
+        ROI) and the field stars, used by the validation and by the area estimate."""
         self._parallel = parallel
         self._config.columns = copy.deepcopy(config.columns)
         self._config.coordinate_frame = config.coordinate_frame
         self._config.coordinate_scale = config.coordinate_scale
+        self._config.field_selection = copy.deepcopy(config.field_selection)
+        if config.field_selection.is_spatial:
+            self._config.parallel_fov, self._config.center = config.parallel_fov, config.center
         for name in ("to_mag", "to_color", "roi"):
             setattr(self._config.reddening, name, copy.deepcopy(getattr(config.reddening, name)))
         self.footprint_button.setEnabled(parallel is not None)
@@ -317,6 +338,20 @@ class ParametersPage(QWidget):
         self.footprint_status.setText(f"Convex hull: {area:.6g} deg^2 (~{side:.0f} arcsec side).")
         self._on_changed()
 
+    def _show_field_area(self, config: PhotometricConfig) -> None:
+        """Hide the inputs that step 1 computes for field stars selected by position."""
+        spatial = config.field_selection.is_spatial
+        self.regions_form.set_visible("parallel_fov", not spatial)
+        self._regions_extra.setRowVisible(self._estimate_row, not spatial)
+        self._regions_extra.setRowVisible(self._center_label, not spatial)
+        self.computed_field.setVisible(spatial)
+        if spatial and config.parallel_fov is not None and config.center is not None:
+            self.computed_field.setText(
+                f"Field area: {config.parallel_fov:.4g} deg^2, cluster center: "
+                f"({config.center[0]:.6f}, {config.center[1]:.6f}). Both come from the "
+                "regions chosen in step 1."
+            )
+
     # ------------------------------------------------------------------ state
     def _on_changed(self) -> None:
         self._update_state()
@@ -324,6 +359,7 @@ class ParametersPage(QWidget):
 
     def _update_state(self) -> None:
         config = self.config()
+        self._show_field_area(config)
         self.grid_form.set_enabled("membership_iter", config.membership_method == "montecarlo")
         dilation = config.which_voronoi == "dilation"
         self.grid_form.set_enabled("do_dilation", dilation)

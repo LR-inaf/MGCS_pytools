@@ -49,6 +49,7 @@ Spatial Grouping and Coordinates
 --------------------------------
 .. autofunction:: mgcs_pytools.statistical_membership.spatial_groupby
 .. autofunction:: mgcs_pytools.statistical_membership.coordinates.to_tangent_arcsec
+.. autofunction:: mgcs_pytools.statistical_membership.coordinates.from_tangent_arcsec
 .. autofunction:: mgcs_pytools.statistical_membership.coordinates.frame_center
 .. autofunction:: mgcs_pytools.statistical_membership.coordinates.footprint_area
 

@@ -19,13 +19,14 @@ Extinction
    them. The two values set the direction of the reddening vector. See
    :ref:`param-extinction`.
 
-Parallel field and spatial regions
+Field area and spatial regions
    The **parallel field area** rescales the field star counts to each region of the
    target. Prefer the nominal area of the detector; **Estimate from the parallel-field
    stars** uses the convex hull of the stars, a slight underestimate for sparse fields.
    **Field stars per region** sets the size of the concentric regions, and the optional
    **cluster center** their center. See :ref:`param-parallel-fov`, :ref:`param-minstars`
-   and :ref:`param-center`.
+   and :ref:`param-center`. With field stars selected by position, the area and the
+   center come from step 1 and are only shown.
 
 Decontamination
    Size and construction of the Voronoi cells of the CMD and method of the membership

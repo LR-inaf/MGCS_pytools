@@ -138,7 +138,7 @@ def test_catalog_panel_reports_unreadable_files(qtbot, tmp_path: Path) -> None:
 def test_data_page_same_file_mapping_and_preview(qtbot, hst_catalog: Path) -> None:
     page = DataPage()
     qtbot.addWidget(page)
-    page.same_file.setChecked(True)
+    page.set_field_source("query")
     page.target.query_edit.setText("m1 > 0")
     page.parallel.query_edit.setText("m3 > 0")
     page.target.open_file(str(hst_catalog))

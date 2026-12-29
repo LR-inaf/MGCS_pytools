@@ -68,7 +68,7 @@ def test_data_page_same_selection_and_zero_magnitudes(qtbot, tmp_path: Path) -> 
     df.to_csv(path, index=False)
     page = DataPage()
     qtbot.addWidget(page)
-    page.same_file.setChecked(True)
+    page.set_field_source("query")
     page.target.open_file(str(path))
     qtbot.waitUntil(lambda: page.parallel.selected() is not None, timeout=TIMEOUT)
     page.set_column_mapping(
