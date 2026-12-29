@@ -7,8 +7,10 @@
    :width: 100%
    :alt: Data step with the NGC 6749 catalog loaded for both fields.
 
-   NGC 6749: target and parallel field come from the same HST catalog, selected with two
-   row selections.
+   The target of NGC 6749, with the CMDs of the target and of the parallel field.
+
+The target and the field stars have a tab each, with their file, row selection and columns. The
+messages and the CMDs on the right refer to both.
 
 Catalogs
 --------
@@ -18,15 +20,19 @@ estimate the contamination, come from (see :ref:`gui-field-stars`). Supported fo
 whitespace-separated ASCII (including the HST reduction catalogs, whose ``name(N)``
 column suffixes are removed), FITS and HDF5. For FITS and HDF5 files with several tables,
 choose one in **Table**. Files are read in the background, and a preview of the selected
-rows is shown below each panel.
+rows is shown in each tab.
 
 **Row selection**
    A ``pandas`` query that keeps only some rows, for example
-   ``m6061c > 0 and oktot == 1``. Column names are those shown in the preview.
+   ``mag1 > 0 and flag == 1``. Column names are those shown in the preview.
 
 **Missing-value codes**
    Values that mean "no measurement", written as ``column = value`` pairs separated by
-   commas (``sm6061 = 10, m6061c = 0``). They become NaN before the row selection.
+   commas (``mag1 = 99.99, err1 = 9.99``). They become NaN before the row selection.
+
+While you type in these two fields, the columns that match are listed under the cursor. Press
+:kbd:`Tab` to insert the first one, or choose another with the arrows and :kbd:`Enter`. Names
+that a query cannot contain as they are, such as ``E(B-V)``, are quoted with backticks.
 
 .. _gui-field-stars:
 
@@ -40,6 +46,12 @@ Field stars
    Some catalogs contain both fields, with different magnitude columns (in
    ``NGC6749.CAT.v1`` the target stars have ``m6061c > 0`` and the parallel-field stars
    ``m6062c > 0``). Write a different row selection for each field.
+
+.. figure:: /_static/images/gui/data_field.png
+   :width: 100%
+   :alt: Parallel field catalog tab, with the field stars taken from the target file.
+
+   The parallel field of NGC 6749: same file as the target, other rows and magnitudes.
 
 **Target file, selected by position**
    Without a parallel field, take the field stars from the outskirts of the target catalog.
@@ -67,19 +79,20 @@ the map and to be warned when the field starts inside it. See
 Columns and coordinates
 -----------------------
 
-Choose the columns of the positions, of the two target magnitudes and their errors, and of
-the two field magnitudes; RA and Dec are recognized automatically when their
-names are common. See :ref:`param-columns`.
+In each tab, choose the columns of the positions and of the two magnitudes; the target also
+needs their errors. The names can differ between the two catalogs. RA and Dec are recognized
+automatically when their names are common. See :ref:`param-columns`.
 
 The **coordinate frame** tells how the positions are measured: RA/Dec in degrees, a
 tangent plane in any unit, or detector pixels. For the last two, give the **coordinate
-scale** in arcseconds per unit (for example the pixel scale). See
-:ref:`param-coordinates`.
+scale** in arcseconds per unit (for example the pixel scale). The parallel field uses the
+frame and the scale of the target, unless you choose others in its tab: for example, a target
+with RA/Dec and a field in pixels. See :ref:`param-coordinates`.
 
 Checks
 ------
 
-The messages below the mapping are updated as you edit:
+The messages above the CMDs are updated as you edit:
 
 * errors (red) block the next steps: missing columns, empty selections, target and
   parallel field taken from the same file with the same row selection, or regions that are

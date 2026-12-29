@@ -111,16 +111,16 @@ class ColumnMapping:
 
     ra: str = param(
         "RA",
-        label="X / RA column",
-        help="Column with the first spatial coordinate of the stars (RA in degrees for sky "
-        "coordinates). Used for the target and the parallel field catalogs.",
+        label="Target X / RA column",
+        help="Target column with the first spatial coordinate of the stars (RA in degrees for "
+        "sky coordinates).",
         anchor="param-columns",
     )
     dec: str = param(
         "DEC",
-        label="Y / Dec column",
-        help="Column with the second spatial coordinate of the stars (Dec in degrees for "
-        "sky coordinates). Used for the target and the parallel field catalogs.",
+        label="Target Y / Dec column",
+        help="Target column with the second spatial coordinate of the stars (Dec in degrees "
+        "for sky coordinates).",
         anchor="param-columns",
     )
     target_band1: str = param(
@@ -161,6 +161,20 @@ class ColumnMapping:
         help="Parallel field magnitude in band 2 (same filter as the target band 2).",
         anchor="param-columns",
     )
+    field_ra: str = param(
+        "",
+        label="Field X / RA column",
+        help="Parallel field column with the first spatial coordinate of the stars. Empty: the "
+        "same name as in the target.",
+        anchor="param-columns",
+    )
+    field_dec: str = param(
+        "",
+        label="Field Y / Dec column",
+        help="Parallel field column with the second spatial coordinate of the stars. Empty: "
+        "the same name as in the target.",
+        anchor="param-columns",
+    )
 
     def target_columns(self) -> list[str]:
         """Columns required in the target catalog."""
@@ -175,7 +189,12 @@ class ColumnMapping:
 
     def field_columns(self) -> list[str]:
         """Columns required in the parallel field catalog."""
-        return [self.ra, self.dec, self.field_band1, self.field_band2]
+        return [
+            self.field_ra or self.ra,
+            self.field_dec or self.dec,
+            self.field_band1,
+            self.field_band2,
+        ]
 
 
 @dataclass
@@ -404,6 +423,23 @@ class PhotometricConfig:
         minimum=1e-9,
         anchor="param-coordinates",
     )
+    field_coordinate_frame: str | None = param(
+        None,
+        label="Field coordinate frame",
+        help="Coordinate frame of the parallel field catalog, when it is not that of the "
+        "target. Leave empty to use the frame and the scale of the target.",
+        choices=("sky", "tangent", "detector"),
+        anchor="param-coordinates",
+    )
+    field_coordinate_scale: float | None = param(
+        None,
+        label="Field coordinate scale",
+        help="Arcseconds per coordinate unit of the parallel field catalog, used with a field "
+        "coordinate frame of its own (1 if empty).",
+        unit="arcsec/unit",
+        minimum=1e-9,
+        anchor="param-coordinates",
+    )
     center: tuple[float, float] | None = param(
         None,
         label="Cluster center",
@@ -540,7 +576,8 @@ class PhotometricConfig:
     def validate_catalogs(self, df_target: DataFrame, df_field: DataFrame) -> list[ValidationIssue]:
         """Check that the catalogs contain the configured columns."""
         issues = []
-        field_columns = [self.columns.ra, self.columns.dec, *self.field_bands()]
+        ra, dec, *_ = self.field_coordinates()
+        field_columns = [ra, dec, *self.field_bands()]
         for name, df, cols in (
             ("target", df_target, self.columns.target_columns()),
             ("field", df_field, field_columns),
@@ -565,6 +602,21 @@ class PhotometricConfig:
             return [c.target_band1, c.target_band2]
         return [c.field_band1, c.field_band2]
 
+    def field_coordinates(self) -> tuple[str, str, str, float]:
+        """Position columns, coordinate frame and scale of the field stars.
+
+        They are those of the target when not set, or when the field stars are selected in
+        the target catalog.
+        """
+        c = self.columns
+        frame, scale = self.coordinate_frame, self.coordinate_scale
+        if self.field_selection.is_spatial:
+            return c.ra, c.dec, frame, scale
+        if self.field_coordinate_frame is not None:
+            frame = self.field_coordinate_frame
+            scale = 1.0 if self.field_coordinate_scale is None else self.field_coordinate_scale
+        return c.field_ra or c.ra, c.field_dec or c.dec, frame, scale
+
     # ------------------------------------------------------------------ conversion
     def pipeline_kwargs(self) -> dict[str, Any]:
         """Keyword arguments of :func:`compute_statistical_membership` (without catalogs).
@@ -583,6 +635,7 @@ class PhotometricConfig:
         if self.parallel_fov is None:
             raise ValueError("parallel_fov: run split_catalog to compute the field area.")
         c = self.columns
+        field_ra, field_dec, field_frame, field_scale = self.field_coordinates()
         return {
             "target_mag_col": [c.target_band1, c.target_band2],
             "target_mag_col_error": [c.target_err1, c.target_err2],
@@ -603,6 +656,10 @@ class PhotometricConfig:
             "rng": self.seed,
             "coordinate_frame": self.coordinate_frame,
             "coordinate_scale": self.coordinate_scale,
+            "field_racol": field_ra,
+            "field_deccol": field_dec,
+            "field_coordinate_frame": field_frame,
+            "field_coordinate_scale": field_scale,
             "grid_realizations": self.grid_realizations,
             "max_merge_area_ratio": self.max_merge_area_ratio,
             "center": self.center,

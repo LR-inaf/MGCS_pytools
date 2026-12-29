@@ -11,12 +11,14 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
-    QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QSizePolicy,
     QSplitter,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -57,8 +59,25 @@ FIELD_SOURCES = {
         "No parallel field: take the field stars from the outskirts of the target catalog.",
     ),
 }
-_TARGET_ROLES = ("ra", "dec", "target_band1", "target_band2", "target_err1", "target_err2")
-_PARALLEL_ROLES = ("field_band1", "field_band2")
+FIELD_TAB = "Parallel field catalog"
+REGION_TAB = "Field region"
+_TARGET_LABELS = {
+    "ra": "X / RA",
+    "dec": "Y / Dec",
+    "target_band1": "Band 1",
+    "target_band2": "Band 2",
+    "target_err1": "Error 1",
+    "target_err2": "Error 2",
+}
+_PARALLEL_LABELS = {
+    "field_ra": "X / RA",
+    "field_dec": "Y / Dec",
+    "field_band1": "Band 1",
+    "field_band2": "Band 2",
+}
+_CONFIG_METADATA = {f.name: f.metadata for f in fields(PhotometricConfig)}
+SAME_FRAME = "target"
+"""Choice of the field frame that takes the frame and the scale of the target."""
 _FRAME_LABELS = {
     "sky": "Sky: RA / Dec in degrees",
     "tangent": "Tangent plane (any unit)",
@@ -80,8 +99,8 @@ class DataPage(QWidget):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._ready = False
-        self.target = CatalogPanel("Target catalog", TARGET_HELP)
-        self.parallel = CatalogPanel("Parallel field catalog", PARALLEL_HELP)
+        self.target = CatalogPanel("File and rows", TARGET_HELP)
+        self.parallel = CatalogPanel("File and rows", PARALLEL_HELP)
         self.region_editor = FieldRegionEditor()
         self.source_combo = QComboBox()
         for key, (label, tip) in FIELD_SOURCES.items():
@@ -105,58 +124,95 @@ class DataPage(QWidget):
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
-        catalogs = QWidget()
-        left = self._left = QVBoxLayout(catalogs)
-        left.addWidget(self.target, stretch=1)
+        self.column_combos: dict[str, QComboBox] = {}
+        self.frame_combo = self._frame_combo("coordinate_frame", dict(_FRAME_LABELS))
+        self.scale_spin = self._scale_spin("coordinate_scale")
+        self.field_frame_combo = self._frame_combo(
+            "field_coordinate_frame", {SAME_FRAME: "Same as the target", **_FRAME_LABELS}
+        )
+        self.field_scale_spin = self._scale_spin("field_coordinate_scale")
+
+        target_tab = QWidget()
+        layout = QVBoxLayout(target_tab)
+        layout.addWidget(self.target, stretch=1)
+        layout.addWidget(self._columns_box(_TARGET_LABELS, self.frame_combo, self.scale_spin))
+
+        parallel = QWidget()
+        layout = QVBoxLayout(parallel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.parallel, stretch=1)
+        self._field_columns = self._columns_box(
+            _PARALLEL_LABELS, self.field_frame_combo, self.field_scale_spin
+        )
+        layout.addWidget(self._field_columns)
+        self.field_stack = QStackedWidget()
+        self.field_stack.addWidget(parallel)
+        self.field_stack.addWidget(self.region_editor)
         source = QHBoxLayout()
         source.addWidget(QLabel("Field stars:"))
         source.addWidget(self.source_combo, stretch=1)
-        left.addLayout(source)
-        self.field_stack = QStackedWidget()
-        self.field_stack.addWidget(self.parallel)
-        self.field_stack.addWidget(self.region_editor)
-        left.addWidget(self.field_stack, stretch=2)
+        field_tab = QWidget()
+        layout = QVBoxLayout(field_tab)
+        layout.addLayout(source)
+        layout.addWidget(self.field_stack, stretch=1)
 
-        mapping = self._build_mapping()
+        self.tabs = QTabWidget()
+        self.tabs.addTab(target_tab, "Target catalog")
+        self.tabs.addTab(field_tab, FIELD_TAB)
+
         self.issues = QLabel(wordWrap=True, textFormat=Qt.TextFormat.RichText)
         self.canvas = MplCanvas()
         right_widget = QWidget()
         right = QVBoxLayout(right_widget)
-        right.addWidget(mapping)
         right.addWidget(self.issues)
         right.addWidget(self.canvas, stretch=1)
 
         splitter = QSplitter()
-        splitter.addWidget(catalogs)
+        splitter.addWidget(self.tabs)
         splitter.addWidget(right_widget)
         splitter.setSizes([600, 500])
-        layout = QHBoxLayout(self)
-        layout.addWidget(splitter)
+        page = QHBoxLayout(self)
+        page.addWidget(splitter)
+        self._on_frame_changed()
 
-    def _build_mapping(self) -> QGroupBox:
+    def _frame_combo(self, name: str, choices: dict[str, str]) -> QComboBox:
+        combo = QComboBox()
+        for key, label in choices.items():
+            combo.addItem(label, key)
+        combo.setToolTip(_CONFIG_METADATA[name]["help"])
+        combo.currentIndexChanged.connect(self._on_frame_changed)
+        return combo
+
+    def _scale_spin(self, name: str) -> QDoubleSpinBox:
+        spin = QDoubleSpinBox(decimals=6, minimum=1e-6, maximum=1e6, value=1.0)
+        spin.setSuffix(" arcsec / unit")
+        spin.setToolTip(_CONFIG_METADATA[name]["help"])
+        spin.valueChanged.connect(self._on_mapping_changed)
+        return spin
+
+    def _columns_box(
+        self, labels: dict[str, str], frame: QComboBox, scale: QDoubleSpinBox
+    ) -> QGroupBox:
+        """Columns and coordinates of a catalog, two settings per row."""
         box = QGroupBox("Columns and coordinates")
         box.setToolTip("Tell the program which catalog columns hold the required quantities.")
-        form = QFormLayout(box)
-        self.column_combos: dict[str, QComboBox] = {}
-        for f in fields(ColumnMapping):
+        metadata = {f.name: f.metadata for f in fields(ColumnMapping)}
+        rows: list[tuple[str, QWidget]] = []
+        for role, label in labels.items():
             combo = QComboBox()
-            combo.setToolTip(f.metadata["help"])
+            combo.setToolTip(metadata[role]["help"])
             combo.currentTextChanged.connect(self._on_mapping_changed)
-            self.column_combos[f.name] = combo
-            form.addRow(f.metadata["label"] + ":", combo)
-        self.frame_combo = QComboBox()
-        for key, label in _FRAME_LABELS.items():
-            self.frame_combo.addItem(label, key)
-        meta = {f.name: f.metadata for f in fields(PhotometricConfig)}
-        self.frame_combo.setToolTip(meta["coordinate_frame"]["help"])
-        self.frame_combo.currentIndexChanged.connect(self._on_frame_changed)
-        self.scale_spin = QDoubleSpinBox(decimals=6, minimum=1e-6, maximum=1e6, value=1.0)
-        self.scale_spin.setSuffix(" arcsec / unit")
-        self.scale_spin.setToolTip(meta["coordinate_scale"]["help"])
-        self.scale_spin.valueChanged.connect(self._on_mapping_changed)
-        form.addRow("Coordinate frame:", self.frame_combo)
-        form.addRow("Coordinate scale:", self.scale_spin)
-        self._on_frame_changed()
+            self.column_combos[role] = combo
+            rows.append((label, combo))
+        rows += [("Frame", frame), ("Scale", scale)]
+        grid = QGridLayout(box)
+        for i, (label, widget) in enumerate(rows):
+            row, column = divmod(i, 2)
+            widget.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+            grid.addWidget(QLabel(f"{label}:"), row, 2 * column)
+            grid.addWidget(widget, row, 2 * column + 1)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         return box
 
     # ------------------------------------------------------------------ events
@@ -173,14 +229,10 @@ class DataPage(QWidget):
 
     def _on_source(self) -> None:
         source = self.field_source()
-        self.field_stack.setCurrentWidget(
-            self.region_editor if self._by_position() else self.parallel
-        )
-        # the map of the regions needs the room of the table preview
-        self.target.preview.setVisible(not self._by_position())
-        self._left.setStretchFactor(self.target, 0 if self._by_position() else 1)
-        for role in _PARALLEL_ROLES:  # by position, the bands are those of the target
-            self.column_combos[role].setEnabled(not self._by_position())
+        self.field_stack.setCurrentIndex(1 if self._by_position() else 0)
+        self.tabs.setTabText(1, REGION_TAB if self._by_position() else FIELD_TAB)
+        # by position, the columns and the coordinates are those of the target
+        self._field_columns.setEnabled(not self._by_position())
         self.parallel.set_file_controls_enabled(source != "query")
         if source == "query":
             self._share_target_file()
@@ -208,6 +260,9 @@ class DataPage(QWidget):
 
     def _on_frame_changed(self) -> None:
         self.scale_spin.setEnabled(self.frame_combo.currentData() != "sky")
+        self.field_scale_spin.setEnabled(
+            self.field_frame_combo.currentData() not in (SAME_FRAME, "sky")
+        )
         if self._by_position():
             self._on_mapping_changed()
 
@@ -239,12 +294,20 @@ class DataPage(QWidget):
         selection = self.region_editor.selection()
         return selection if self._by_position() else replace(selection, mode="parallel")
 
+    def _field_frame(self) -> tuple[str | None, float | None]:
+        """Coordinate frame and scale of the field (None to use those of the target)."""
+        frame = self.field_frame_combo.currentData()
+        return (None, None) if frame == SAME_FRAME else (frame, self.field_scale_spin.value())
+
     def _page_config(self) -> PhotometricConfig:
         """Configuration with the settings of this page."""
+        field_frame, field_scale = self._field_frame()
         return PhotometricConfig(
             columns=self.column_mapping(),
             coordinate_frame=self.frame_combo.currentData(),
             coordinate_scale=self.scale_spin.value(),
+            field_coordinate_frame=field_frame,
+            field_coordinate_scale=field_scale,
             center=self.region_editor.center() if self._by_position() else None,
             field_selection=self.field_selection(),
             minstars=self._minstars,
@@ -308,8 +371,9 @@ class DataPage(QWidget):
         target_cols = _columns(self.target.raw())
         parallel_cols = _columns(self.parallel.raw())
         guesses = guess_columns(target_cols)
+        guesses |= {f"field_{role}": c for role, c in guess_columns(parallel_cols).items()}
         for role, combo in self.column_combos.items():
-            choices = parallel_cols if role in _PARALLEL_ROLES else target_cols
+            choices = parallel_cols if role in _PARALLEL_LABELS else target_cols
             if not choices:
                 continue  # catalog not loaded yet: keep the choice (e.g. from a session)
             current = combo.currentText()
@@ -326,6 +390,8 @@ class DataPage(QWidget):
 
     def set_column_mapping(self, mapping: ColumnMapping) -> None:
         """Select the columns of ``mapping`` (added to the choices if not loaded yet)."""
+        field_ra, field_dec, *_ = mapping.field_columns()  # those of the target if not set
+        mapping = replace(mapping, field_ra=field_ra, field_dec=field_dec)
         for role, combo in self.column_combos.items():
             value = getattr(mapping, role)
             if value and combo.findText(value) < 0:
@@ -382,7 +448,7 @@ class DataPage(QWidget):
         unset = [
             f.metadata["label"]
             for f in fields(ColumnMapping)
-            if f.name in _TARGET_ROLES and not getattr(mapping, f.name)
+            if f.name in _TARGET_LABELS and not getattr(mapping, f.name)
         ]
         if unset:
             return [ValidationIssue("columns", "Choose the columns: " + ", ".join(unset) + ".")]
@@ -469,6 +535,9 @@ class DataPage(QWidget):
         session.config.columns = self.column_mapping()
         session.config.coordinate_frame = self.frame_combo.currentData()
         session.config.coordinate_scale = self.scale_spin.value()
+        frame, scale = self._field_frame()
+        session.config.field_coordinate_frame = frame
+        session.config.field_coordinate_scale = scale
         session.config.field_selection = self.field_selection()
         if self._by_position():  # the area and the default center are computed when needed
             session.config.center = self.region_editor.center()
@@ -486,6 +555,14 @@ class DataPage(QWidget):
             max(0, self.frame_combo.findData(session.config.coordinate_frame))
         )
         self.scale_spin.setValue(session.config.coordinate_scale)
+        field_frame, field_scale = (
+            session.config.field_coordinate_frame,
+            session.config.field_coordinate_scale,
+        )
+        self.field_frame_combo.setCurrentIndex(
+            max(0, self.field_frame_combo.findData(field_frame or SAME_FRAME))
+        )
+        self.field_scale_spin.setValue(1.0 if field_scale is None else field_scale)
         self.target.set_source(session.target)
         self.parallel.set_source(session.parallel, load=self.field_source() == "separate")
 

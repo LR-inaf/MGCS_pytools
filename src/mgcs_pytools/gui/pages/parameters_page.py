@@ -403,6 +403,8 @@ class ParametersPage(QWidget):
             columns=current.columns,
             coordinate_frame=current.coordinate_frame,
             coordinate_scale=current.coordinate_scale,
+            field_coordinate_frame=current.field_coordinate_frame,
+            field_coordinate_scale=current.field_coordinate_scale,
             field_selection=current.field_selection,
         )
         if current.field_selection.is_spatial:
@@ -446,6 +448,8 @@ class ParametersPage(QWidget):
         self._config.columns = copy.deepcopy(config.columns)
         self._config.coordinate_frame = config.coordinate_frame
         self._config.coordinate_scale = config.coordinate_scale
+        self._config.field_coordinate_frame = config.field_coordinate_frame
+        self._config.field_coordinate_scale = config.field_coordinate_scale
         self._config.field_selection = copy.deepcopy(config.field_selection)
         if config.field_selection.is_spatial:
             self._config.parallel_fov, self._config.center = config.parallel_fov, config.center
@@ -459,13 +463,13 @@ class ParametersPage(QWidget):
         """Fill the parallel field area with the convex hull of its stars."""
         if self._parallel is None:
             return
-        c = self._config
+        ra, dec, frame, scale = self._config.field_coordinates()
         try:
             area = footprint_area(
-                self._parallel[c.columns.ra].to_numpy(dtype=float),
-                self._parallel[c.columns.dec].to_numpy(dtype=float),
-                c.coordinate_frame,
-                c.coordinate_scale,
+                self._parallel[ra].to_numpy(dtype=float),
+                self._parallel[dec].to_numpy(dtype=float),
+                frame,
+                scale,
             )
         except (KeyError, ValueError) as exc:
             self.footprint_status.setText(f"Cannot estimate the area: {exc}")

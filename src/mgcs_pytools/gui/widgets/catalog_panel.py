@@ -25,6 +25,7 @@ from mgcs_pytools.io import detect_format, list_tables, read_catalog
 
 from ..session import CatalogSource
 from ..workers import FunctionWorker, run_in_background
+from .column_edit import ColumnEdit
 from .dataframe_model import DataFrameModel
 
 FILE_FILTER = (
@@ -102,12 +103,15 @@ class CatalogPanel(QGroupBox):
         self.table_combo = QComboBox()
         self.table_combo.setToolTip("Table (FITS extension or HDF5 dataset) to read.")
         self.table_combo.activated.connect(lambda _: self._reload_table())
-        self.query_edit = QLineEdit(placeholderText="e.g. m6061c > 0 and oktot == 1")
+        self.query_edit = ColumnEdit()
+        self.query_edit.setPlaceholderText("e.g. mag1 > 0 and flag == 1")
         self.query_edit.setToolTip(
             "Keep only the rows matching this expression (pandas query syntax: and, or, "
-            "not, ==, !=, <, >; quote column names with spaces in backticks). Empty = all rows."
+            "not, ==, !=, <, >; quote column names with spaces in backticks). Empty = all rows. The column "
+            "names are suggested while typing: Tab inserts the first one."
         )
-        self.sentinel_edit = QLineEdit(placeholderText="e.g. sm6061 = 10, m6061c = 0")
+        self.sentinel_edit = ColumnEdit(assignments=True)
+        self.sentinel_edit.setPlaceholderText("e.g. mag1 = 99.99, err1 = 9.99")
         self.sentinel_edit.setToolTip(
             "Values that mean 'not measured' in a column; they are turned into missing "
             "values (NaN) before the row selection. Format: column = value, column = value."
@@ -126,7 +130,7 @@ class CatalogPanel(QGroupBox):
         file_row = QHBoxLayout()
         file_row.addWidget(self.path_edit)
         file_row.addWidget(self.browse)
-        form = QFormLayout()
+        form = self._form = QFormLayout()
         form.addRow("File:", file_row)
         form.addRow("Table:", self.table_combo)
         form.addRow("Row selection:", self.query_edit)
@@ -139,7 +143,7 @@ class CatalogPanel(QGroupBox):
 
     # ------------------------------------------------------------------ loading
     def _choose_file(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, f"Open {self.title()} catalog", "", FILE_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Open catalog", "", FILE_FILTER)
         if path:
             self.open_file(path)
 
@@ -171,6 +175,8 @@ class CatalogPanel(QGroupBox):
         self._path, self._format, self._raw = path, fmt, df
         self.path_edit.setText(path)
         self._set_table_choices(tables, table)
+        for edit in (self.query_edit, self.sentinel_edit):
+            edit.set_columns([str(c) for c in df.columns])
         self.apply_selection()
 
     def _set_table_choices(self, tables: list[str], current: str | None) -> None:
@@ -180,6 +186,7 @@ class CatalogPanel(QGroupBox):
         if current:
             self.table_combo.setCurrentText(current)
         self.table_combo.setEnabled(len(tables) > 1)
+        self._form.setRowVisible(self.table_combo, bool(tables))  # only FITS and HDF5
         self.table_combo.blockSignals(False)
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
