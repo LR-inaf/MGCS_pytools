@@ -19,6 +19,9 @@ All notable changes to MGCS_pytools are listed here. Versions follow
 - **Extinction ratios of NED** for 38 HST filters, as an alternative to the default ones, which
   do not change. *Query NED* selects them. They give a smaller F814W extinction (by 6%), so the
   differential reddening and the dereddened colors change.
+- **Data step with two tabs**, one for the target and one for the field. The parallel field can
+  have its own RA/Dec columns, coordinate frame and scale; by default the frame and the scale are
+  those of the target.
 
 ### Fixed
 
