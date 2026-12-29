@@ -242,7 +242,7 @@ class DataPage(QWidget):
         loaded = self.target.loaded_file()
         raw = self.target.raw()
         if loaded is not None and raw is not None:
-            self.parallel.set_loaded(*loaded, raw)
+            self.parallel.set_loaded(loaded, raw)
 
     def _on_target_changed(self) -> None:
         if self.field_source() == "query" and self.target.raw() is not self.parallel.raw():

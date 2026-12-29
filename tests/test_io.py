@@ -33,7 +33,7 @@ def catalog() -> pd.DataFrame:
     )
 
 
-@pytest.mark.parametrize("suffix", [".csv", ".tsv", ".txt", ".fits", ".h5"])
+@pytest.mark.parametrize("suffix", [".csv", ".tsv", ".txt", ".fits", ".h5", ".vot"])
 def test_write_read_roundtrip(tmp_path, catalog, suffix) -> None:
     path = write_catalog(catalog, tmp_path / f"cat{suffix}")
     out = read_catalog(path)
@@ -117,7 +117,7 @@ def test_read_errors(tmp_path, catalog) -> None:
     with pytest.raises(ValueError, match="Columns not found"):
         read_catalog(path, columns=["ra", "nope"])
     with pytest.raises(ValueError, match="Unknown catalog format"):
-        read_catalog(path, format="votable")
+        read_catalog(path, format="parquet")
     assert list(read_catalog(path, columns=["dec", "ra"]).columns) == ["dec", "ra"]
 
 

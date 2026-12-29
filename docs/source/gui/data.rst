@@ -16,9 +16,8 @@ Catalogs
 --------
 
 Load the **target** catalog (the cluster field), then choose where the field stars, used to
-estimate the contamination, come from (see :ref:`gui-field-stars`). Supported formats are CSV, TSV,
-whitespace-separated ASCII (including the HST reduction catalogs, whose ``name(N)``
-column suffixes are removed), FITS and HDF5. For FITS and HDF5 files with several tables,
+estimate the contamination, come from (see :ref:`gui-field-stars`). Text tables, VOTable, FITS and HDF5
+files are supported (see :ref:`gui-formats`). For FITS and HDF5 files with several tables,
 choose one in **Table**. Files are read in the background, and a preview of the selected
 rows is shown in each tab.
 
@@ -33,6 +32,44 @@ rows is shown in each tab.
 While you type in these two fields, the columns that match are listed under the cursor. Press
 :kbd:`Tab` to insert the first one, or choose another with the arrows and :kbd:`Enter`. Names
 that a query cannot contain as they are, such as ``E(B-V)``, are quoted with backticks.
+
+.. _gui-formats:
+
+Text catalogs
+-------------
+
+The program finds the separator (spaces, tabs, commas, semicolons or vertical bars), the line
+of the column names and the first row of data. It skips comments, titles and lines of units,
+and reads files compressed with gzip, bzip2 or xz. The names can be in a comment, as in
+``# ra dec mag1 mag2``. These tables are also recognized:
+
+- VizieR (tab-separated), CDS, and the machine-readable tables of the AAS journals;
+- SExtractor, DAOPHOT/ALLSTAR and IRAF DAOPHOT;
+- IPAC and ECSV.
+
+The suffixes ``(N)`` in the names of some HST catalogs are removed. A file without names is
+read with the names ``col1``, ``col2``...: the text above the preview says so.
+
+The rows must have as many values as the column names, otherwise the values would end up in
+the wrong columns. If they do not, the line with the problem is shown and nothing is read. In
+a table separated by spaces, missing values need a code (``nan``, ``INDEF``, ``--``...): a
+blank would shift the next values.
+
+If a file is not read, or the columns are wrong, press **Reading options...** and choose the
+separator, the line of the column names (0 if there are none) and the first line of data. The
+dialog shows the first lines of the file and the columns found with these options, which are
+saved in the session.
+
+.. figure:: /_static/images/gui/data_reading_options.png
+   :width: 80%
+   :alt: Dialog with the first lines of a text catalog and its reading options.
+
+   Reading options of a catalog with comments and units.
+
+.. note::
+
+   Coordinates in sexagesimal format (``19 05 15.3``) are not converted: the catalog needs
+   RA and Dec in degrees, or positions in pixels.
 
 .. _gui-field-stars:
 

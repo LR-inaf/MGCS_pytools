@@ -46,7 +46,7 @@ Where to start
 * The :ref:`tutorials <tutorials>`, which repeat the NGC 6749 analysis of paper II.
 * The :ref:`method <method>` page for the algorithms and their validation.
 
-Supporting tools: catalog reading and writing in CSV, TSV, ASCII, FITS and HDF5
+Supporting tools: catalog reading and writing in text formats, VOTable, FITS and HDF5
 (:mod:`mgcs_pytools.io`) and the diagnostic plots (:mod:`mgcs_pytools.plotting`). This
 documentation is installed with the package and opens offline with ``mgcs-docs`` (or
 **Help** in the GUI).
