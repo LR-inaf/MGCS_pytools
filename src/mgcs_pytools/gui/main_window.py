@@ -160,12 +160,15 @@ class MainWindow(QMainWindow):
         config = self.data_page.resolved(session.config)
         target, parallel = self.data_page.catalogs()
         if row == PARAMETERS:
-            self.parameters_page.set_context(parallel, config)
+            self.parameters_page.set_context(parallel, config, target)
         elif row == ROI:
             self.roi_page.set_data(target, config)
         elif row == RUN:
             issues = self._parse_issues + self.data_page.split_issues()
             self.run_page.set_inputs(target, parallel, config, issues)
+        elif row == RESULTS:  # E(B-V) does not change the run: it can be set after it
+            r = config.reddening
+            self.results_page.set_foreground(r.ebv_foreground, r.ebv_source)
         self.pages.setCurrentIndex(row)
         if self.steps.currentRow() != row:
             self.steps.setCurrentRow(row)

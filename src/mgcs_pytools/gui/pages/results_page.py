@@ -34,6 +34,8 @@ from PySide6.QtWidgets import (
 from mgcs_pytools import plotting
 from mgcs_pytools.io import write_catalog
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
+from mgcs_pytools.statistical_membership.dr_correction import R_V
+from mgcs_pytools.statistical_membership.dust import add_dereddened_magnitudes
 from mgcs_pytools.statistical_membership.membership import project_catalog
 
 from ..appearance import (
@@ -72,6 +74,7 @@ REGION_COLUMNS = (
     "Voronoi cells",
     "Mean membership",
 )
+DEREDDENED_TABS = {"Overview", "Decontamination"}
 THRESHOLD_TABS = {"Decontamination", "Spatial distribution"}
 
 
@@ -134,13 +137,22 @@ class ResultsPage(QWidget):
             self.canvases[name] = canvas
             self.tabs.addTab(self._regions_page(canvas) if name == REGIONS else canvas, name)
         self.tabs.currentChanged.connect(lambda _: self._draw_current())
+        self.dereddened = QCheckBox("Dereddened CMDs")
+        self.dereddened.setToolTip(
+            "Subtract the foreground extinction from the CMDs of the Overview and "
+            "Decontamination tabs. Set E(B-V) in step 2."
+        )
+        self.dereddened.setEnabled(False)
+        self.dereddened.toggled.connect(self._on_dereddened)
+        self.tabs.setCornerWidget(self.dereddened)
 
         self.only_members = QCheckBox("Only stars above the threshold")
         self.only_members.setToolTip("Export only the members instead of every target star.")
         self.export_catalog_button = QPushButton("Export catalog…")
         self.export_catalog_button.setToolTip(
             "Target catalog with the columns membership, delta_ebv and the reddening-"
-            "corrected magnitudes (<band>_drcorr)."
+            "corrected magnitudes (<band>_drcorr), plus the dereddened ones (<band>_0) when the "
+            "foreground E(B-V) is set in step 2."
         )
         self.export_catalog_button.clicked.connect(self.export_catalog_dialog)
         self.figure_format = QComboBox()
@@ -229,9 +241,26 @@ class ResultsPage(QWidget):
         self._diagnostics = diagnostics or RunDiagnostics()
         self._fill_regions()
         self._drawn.clear()
+        r = self.config.reddening
+        self.set_foreground(r.ebv_foreground, r.ebv_source)
         self._set_enabled(True)
         self.spin.setValue(self.config.member_threshold)
         self._update_count()
+        self._draw_current()
+
+    def set_foreground(self, ebv: float | None, source: str) -> None:
+        """Foreground E(B-V) of the plots and exports (it does not change the membership)."""
+        r = self.config.reddening
+        changed = ebv != r.ebv_foreground
+        r.ebv_foreground, r.ebv_source = ebv, source
+        self.dereddened.setEnabled(ebv is not None)
+        if ebv is None:
+            self.dereddened.setChecked(False)
+        elif changed and self.dereddened.isChecked():
+            self._on_dereddened()
+
+    def _on_dereddened(self) -> None:
+        self._drawn -= DEREDDENED_TABS
         self._draw_current()
 
     def has_result(self) -> bool:
@@ -426,24 +455,34 @@ class ResultsPage(QWidget):
         labels: dict[str, Any] = {"blabel": c.target_band1, "vlabel": c.target_band2}
         return b1, b2, f1, f2, labels
 
-    def _limits(self) -> dict[str, Any]:
-        b1, b2, *_ = self._bands()
-        return robust_cmd_limits(b1, b2)
+    def _cmd_bands(self) -> tuple[pd.Series, pd.Series, pd.Series, pd.Series, dict[str, Any]]:
+        """Like :meth:`_bands`, without the foreground extinction if requested."""
+        b1, b2, f1, f2, labels = self._bands()
+        r = self.config.reddening
+        if self.dereddened.isChecked() and r.ebv_foreground is not None:
+            a1, a2 = (R_V * ratio * r.ebv_foreground for ratio in (r.rband1, r.rband2))
+            b1, b2, f1, f2 = b1 - a1, b2 - a2, f1 - a1, f2 - a2
+            labels = {key: f"{name}_0" for key, name in labels.items()}
+        return b1, b2, f1, f2, labels
+
+    @staticmethod
+    def _limits(band1: pd.Series, band2: pd.Series) -> dict[str, Any]:
+        return dict(robust_cmd_limits(band1, band2))
 
     def _draw_overview(self, fig: Figure) -> None:
         assert self._result is not None
-        b1, b2, f1, f2, labels = self._bands()
+        b1, b2, f1, f2, labels = self._cmd_bands()
         plotting.plot_membership_overview(
             b1, b2, f1, f2, self._result["membership"], fig=fig,
-            cmd_cmap=self.membership_cmap.currentText(), **labels, **self._limits(),
+            cmd_cmap=self.membership_cmap.currentText(), **labels, **self._limits(b1, b2),
         )  # fmt: skip
 
     def _draw_decontamination(self, fig: Figure) -> None:
         assert self._result is not None
-        b1, b2, f1, f2, labels = self._bands()
+        b1, b2, f1, f2, labels = self._cmd_bands()
         plotting.plot_decontamination_snapshot(
             b1, b2, f1, f2, self._result["membership"], self.threshold(), fig=fig,
-            **labels, **self._limits(),
+            **labels, **self._limits(b1, b2),
         )  # fmt: skip
 
     def _draw_spatial(self, fig: Figure) -> None:
@@ -472,7 +511,7 @@ class ResultsPage(QWidget):
         plotting.plot_reddening_correction(
             self._result[c.columns.target_band1], self._result[c.columns.target_band2], b1, b2,
             axes=(fig.add_subplot(grid[1]), fig.add_subplot(grid[2])), **labels,
-            **self._limits(),
+            **self._limits(b1, b2),
         )  # fmt: skip
 
     def _on_cmap(self) -> None:
@@ -500,6 +539,8 @@ class ResultsPage(QWidget):
         """Write the result (only members if requested) to ``path``."""
         assert self._result is not None
         df = self._result[self.members()] if self.only_members.isChecked() else self._result
+        if self.config.reddening.ebv_foreground is not None:
+            df = add_dereddened_magnitudes(df, self.config)
         written = write_catalog(df, path, overwrite=True)
         logger.info("Catalog written: %s (%d stars)", written, len(df))
         return written
