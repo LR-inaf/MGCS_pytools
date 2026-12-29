@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,15 +22,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from mgcs_pytools.io import detect_format, list_tables, read_catalog
+from mgcs_pytools.io import (
+    TEXT_FORMATS,
+    TextLayout,
+    detect_format,
+    find_layout,
+    list_tables,
+    read_catalog,
+)
 
 from ..session import CatalogSource
 from ..workers import FunctionWorker, run_in_background
 from .column_edit import ColumnEdit
 from .dataframe_model import DataFrameModel
+from .layout_dialog import TextLayoutDialog
 
 FILE_FILTER = (
-    "Catalogs (*.csv *.tsv *.tab *.txt *.dat *.cat *.fits *.fit *.fts *.fits.gz *.h5 *.hdf5 *.hdf *.v1);;"
+    "Catalogs (*.csv *.tsv *.tab *.txt *.dat *.cat *.ecsv *.mrt *.tbl *.vot *.xml *.als *.alf "
+    "*.fits *.fit *.fts *.gz *.bz2 *.xz *.h5 *.hdf5 *.hdf *.v1);;"
     "All files (*)"
 )
 
@@ -61,13 +71,28 @@ def format_sentinels(sentinels: dict[str, float]) -> str:
     return ", ".join(f"{name} = {value:g}" for name, value in sentinels.items())
 
 
-def load_catalog_task(path: str, table: str | None) -> dict[str, Any]:
+def load_catalog_task(path: str, table: str | None, layout: TextLayout) -> dict[str, Any]:
     """Read a catalog and list its tables (runs in a worker thread)."""
     fmt = detect_format(path)
     tables = list_tables(path, fmt)
     table = table if table in tables else (tables[0] if tables else None)
-    return {"path": path, "format": fmt, "tables": tables, "table": table,
-            "df": read_catalog(path, fmt, table)}  # fmt: skip
+    found = find_layout(path, fmt, layout)
+    return {
+        "file": LoadedFile(path, fmt, tables, table, layout),
+        "df": read_catalog(path, fmt, table, layout=found or layout),
+        "named": found is None or found.header_line != 0 or layout.header_line == 0,
+    }
+
+
+@dataclass(frozen=True)
+class LoadedFile:
+    """What a panel has read: file, format, tables (the chosen one too) and reading options."""
+
+    path: str
+    format: str
+    tables: list[str]
+    table: str | None
+    layout: TextLayout
 
 
 class CatalogPanel(QGroupBox):
@@ -91,6 +116,10 @@ class CatalogPanel(QGroupBox):
         self._selected: pd.DataFrame | None = None
         self._format: str | None = None
         self._path: str | None = None
+        self._layout = TextLayout()
+        self._requested: tuple[str, TextLayout] | None = None
+        self._file_controls = True
+        self._named = True
         self._worker: FunctionWorker | None = None
         self._build()
 
@@ -98,7 +127,7 @@ class CatalogPanel(QGroupBox):
     def _build(self) -> None:
         self.path_edit = QLineEdit(readOnly=True, placeholderText="No file selected")
         self.browse = QPushButton("Open…")
-        self.browse.setToolTip("Choose a catalog: CSV, TSV, whitespace ASCII, FITS or HDF5.")
+        self.browse.setToolTip("Choose a catalog: text, VOTable, FITS or HDF5.")
         self.browse.clicked.connect(self._choose_file)
         self.table_combo = QComboBox()
         self.table_combo.setToolTip("Table (FITS extension or HDF5 dataset) to read.")
@@ -120,6 +149,13 @@ class CatalogPanel(QGroupBox):
             edit.editingFinished.connect(self.apply_selection)
         self.status = QLabel("")
         self.status.setWordWrap(True)
+        self.layout_button = QPushButton("Reading options…")
+        self.layout_button.setToolTip(
+            "Separator, line of the column names and first line of data of a text catalog, "
+            "for the files that are not read correctly."
+        )
+        self.layout_button.clicked.connect(lambda: self.layout_dialog().open())
+        self.layout_button.hide()
         self.model = DataFrameModel()
         self.preview = QTableView()
         self.preview.setModel(self.model)
@@ -137,7 +173,10 @@ class CatalogPanel(QGroupBox):
         form.addRow("Missing-value codes:", self.sentinel_edit)
         layout = QVBoxLayout(self)
         layout.addLayout(form)
-        layout.addWidget(self.status)
+        status_row = QHBoxLayout()
+        status_row.addWidget(self.status, stretch=1)
+        status_row.addWidget(self.layout_button)
+        layout.addLayout(status_row)
         layout.addWidget(self.preview, stretch=1)
         self._set_table_choices([], None)
 
@@ -149,32 +188,52 @@ class CatalogPanel(QGroupBox):
 
     def _reload_table(self) -> None:
         if self._path:
-            self.open_file(self._path, self.table_combo.currentText() or None)
+            self.open_file(self._path, self.table_combo.currentText() or None, self._layout)
 
-    def open_file(self, path: str, table: str | None = None) -> None:
+    def layout_dialog(self) -> TextLayoutDialog:
+        """Dialog with the reading options of the last file opened, read again when accepted."""
+        if self._requested is None:
+            raise ValueError("No catalog file selected.")
+        path, layout = self._requested
+        dialog = TextLayoutDialog(path, detect_format(path), layout, self)
+        dialog.accepted.connect(lambda: self.open_file(path, layout=dialog.text_layout()))
+        return dialog
+
+    def open_file(
+        self, path: str, table: str | None = None, layout: TextLayout | None = None
+    ) -> None:
         """Read ``path`` in the background (the panel is updated when done)."""
+        layout = layout or TextLayout()
+        self._requested = (path, layout)
         self._set_busy(True, f"Reading {Path(path).name}…")
         self._worker = run_in_background(
-            load_catalog_task, path, table, on_finished=self._on_loaded, on_failed=self._on_failed
+            load_catalog_task,
+            path,
+            table,
+            layout,
+            on_finished=self._on_loaded,
+            on_failed=self._on_failed,
         )
 
     def _on_loaded(self, result: dict[str, Any]) -> None:
-        self.set_loaded(
-            result["path"], result["format"], result["tables"], result["table"], result["df"]
-        )
+        self.set_loaded(result["file"], result["df"], result["named"])
         self._set_busy(False)
 
     def _on_failed(self, message: str) -> None:
         self._set_busy(False)
         self._show_error(f"Could not read the file: {message}")
 
-    def set_loaded(
-        self, path: str, fmt: str, tables: list[str], table: str | None, df: pd.DataFrame
-    ) -> None:
-        """Show an already read catalog (also used to share a file between panels)."""
-        self._path, self._format, self._raw = path, fmt, df
-        self.path_edit.setText(path)
-        self._set_table_choices(tables, table)
+    def set_loaded(self, file: LoadedFile, df: pd.DataFrame, named: bool = True) -> None:
+        """Show an already read catalog (also used to share a file between panels).
+
+        ``named`` is False if the file has no column names and the user should know it.
+        """
+        self._path, self._format, self._raw = file.path, file.format, df
+        self._layout, self._named = file.layout, named
+        self._requested = (file.path, file.layout)
+        self.path_edit.setText(file.path)
+        self._set_table_choices(file.tables, file.table)
+        self._update_layout_button()
         for edit in (self.query_edit, self.sentinel_edit):
             edit.set_columns([str(c) for c in df.columns])
         self.apply_selection()
@@ -191,9 +250,17 @@ class CatalogPanel(QGroupBox):
 
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self.browse.setEnabled(not busy)
+        self._update_layout_button(busy)
         if busy:
             self._set_status(message)
         self.loading.emit(busy)
+
+    def _update_layout_button(self, busy: bool = False) -> None:
+        """Reading options only for the text files (also those that could not be read)."""
+        path = self._requested[0] if self._requested else None
+        is_text = path is not None and Path(path).is_file() and detect_format(path) in TEXT_FORMATS
+        self.layout_button.setVisible(is_text)
+        self.layout_button.setEnabled(self._file_controls and not busy)
 
     # ------------------------------------------------------------------ selection
     def apply_selection(self) -> None:
@@ -210,6 +277,7 @@ class CatalogPanel(QGroupBox):
             self._set_status(
                 f"{self._format} · {len(selected):,} of {len(self._raw):,} rows selected · "
                 f"{self._raw.shape[1]} columns"
+                + ("" if self._named else " · no column names in the file")
             )
         self.model.set_dataframe(self._selected)
         self.changed.emit()
@@ -237,6 +305,7 @@ class CatalogPanel(QGroupBox):
             table=self.table_combo.currentText() or None,
             query=self.query_edit.text().strip(),
             sentinels=parse_sentinels(self.sentinel_edit.text()),
+            layout=self._layout,
         )
 
     def set_source(self, source: CatalogSource, load: bool = True) -> None:
@@ -244,7 +313,7 @@ class CatalogPanel(QGroupBox):
         self.query_edit.setText(source.query)
         self.sentinel_edit.setText(format_sentinels(source.sentinels))
         if load and source.path:
-            self.open_file(source.path, source.table)
+            self.open_file(source.path, source.table, source.layout)
 
     def raw(self) -> pd.DataFrame | None:
         """Whole catalog as read from the file (None before loading)."""
@@ -254,14 +323,17 @@ class CatalogPanel(QGroupBox):
         """Selected rows (None if nothing is loaded or the selection is invalid)."""
         return self._selected
 
-    def loaded_file(self) -> tuple[str, str, list[str], str | None] | None:
-        """``(path, format, tables, table)`` of the loaded file, or None."""
+    def loaded_file(self) -> LoadedFile | None:
+        """The loaded file, or None."""
         if self._path is None or self._format is None:
             return None
         tables = [self.table_combo.itemText(i) for i in range(self.table_combo.count())]
-        return self._path, self._format, tables, self.table_combo.currentText() or None
+        table = self.table_combo.currentText() or None
+        return LoadedFile(self._path, self._format, tables, table, self._layout)
 
     def set_file_controls_enabled(self, enabled: bool) -> None:
         """Enable or disable the choice of file and table (rows can still be selected)."""
+        self._file_controls = enabled
         self.browse.setEnabled(enabled)
+        self._update_layout_button()
         self.table_combo.setEnabled(enabled and self.table_combo.count() > 1)

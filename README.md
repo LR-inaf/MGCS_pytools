@@ -151,7 +151,7 @@ mgcs-gui
 
 The **Photometric membership** tab guides you through five steps:
 
-1. **Data**: load the target and parallel-field catalogs (CSV, TSV, ASCII, FITS, HDF5), select their rows and map the columns.
+1. **Data**: load the target and parallel-field catalogs (text, VOTable, FITS, HDF5), select their rows and map the columns.
 2. **Parameters**: extinction ratios (with HST filter presets), spatial regions and decontamination settings, each with a tooltip.
 3. **Region of interest**: pick the turn-off on the CMD and draw the reference main-sequence region on the rotated CMD.
 4. **Run**: follow the iterations with live reddening map and membership; the run can be stopped.

@@ -12,7 +12,7 @@ from typing import Any
 
 import pandas as pd
 
-from mgcs_pytools.io import read_catalog, replace_sentinels, select_rows
+from mgcs_pytools.io import TextLayout, read_catalog, replace_sentinels, select_rows
 from mgcs_pytools.mcmc.config import MixtureConfig
 from mgcs_pytools.statistical_membership.config import PhotometricConfig
 
@@ -37,6 +37,8 @@ class CatalogSource:
         Row selection expression (see :func:`mgcs_pytools.io.select_rows`).
     sentinels : dict of str to float
         Missing-value codes replaced by NaN before the selection.
+    layout : TextLayout
+        Reading options of a text catalog.
     """
 
     path: str | None = None
@@ -44,12 +46,13 @@ class CatalogSource:
     table: str | None = None
     query: str = ""
     sentinels: dict[str, float] = field(default_factory=dict)
+    layout: TextLayout = field(default_factory=TextLayout)
 
     def load(self) -> pd.DataFrame:
         """Read the catalog, replace the sentinels and apply the row selection."""
         if not self.path:
             raise ValueError("No catalog file selected.")
-        df = read_catalog(self.path, self.format, self.table)
+        df = read_catalog(self.path, self.format, self.table, layout=self.layout)
         return self.apply(df)
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
@@ -108,10 +111,10 @@ class Session:
         version = data.get("version", SESSION_VERSION)
         if version > SESSION_VERSION:
             raise ValueError(f"Session version {version} is newer than this program.")
-        target = _resolve(CatalogSource(**data.get("target", {})), base_dir)
-        parallel = _resolve(CatalogSource(**data.get("parallel", {})), base_dir)
+        target = _source(data.get("target", {}), base_dir)
+        parallel = _source(data.get("parallel", {}), base_dir)
         config = PhotometricConfig.from_dict(data["config"]) if "config" in data else None
-        kinematics = _resolve(CatalogSource(**data.get("kinematics", {})), base_dir)
+        kinematics = _source(data.get("kinematics", {}), base_dir)
         mixture = MixtureConfig.from_dict(data["mixture"]) if "mixture" in data else None
         return cls(
             target=target,
@@ -135,6 +138,12 @@ class Session:
         """Read a session written by :meth:`save`."""
         path = Path(path)
         return cls.from_dict(json.loads(path.read_text(encoding="utf-8")), path.parent)
+
+
+def _source(data: dict[str, Any], base_dir: Path | None) -> CatalogSource:
+    """Catalog source from its dictionary (without ``layout`` before 0.4.0b2)."""
+    layout = TextLayout(**data.get("layout", {}))
+    return _resolve(CatalogSource(**{**data, "layout": layout}), base_dir)
 
 
 def _resolve(source: CatalogSource, base_dir: Path | None) -> CatalogSource:

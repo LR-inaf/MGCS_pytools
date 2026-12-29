@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pprint
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from mgcs_pytools.statistical_membership import (
 '''
 
 
-_IO_NAMES = ("read_catalog", "replace_sentinels", "select_rows")
+_IO_NAMES = ("TextLayout", "read_catalog", "replace_sentinels", "select_rows")
 
 
 def _read_lines(var: str, source: CatalogSource, raw: str | None = None) -> list[str]:
@@ -102,7 +103,9 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
 def _read_call(source: CatalogSource) -> str:
     """``read_catalog`` call of a source, with an absolute path."""
     path = str(Path(source.path).resolve()) if source.path else None
-    return f"read_catalog({path!r}, {source.format!r}, {source.table!r})"
+    options = ", ".join(f"{k}={v!r}" for k, v in asdict(source.layout).items() if v is not None)
+    layout = f", layout=TextLayout({options})" if options else ""
+    return f"read_catalog({path!r}, {source.format!r}, {source.table!r}{layout})"
 
 
 def _pretty(data: dict[str, Any]) -> str:
