@@ -36,6 +36,7 @@ All notable changes to MGCS_pytools are listed here. Versions follow
   of the second are called `col1`, `col2`...
 - Proper motions: redrawing the MCMC traces after a change of the model used the new model
   instead of that of the run.
+- The GUI could close suddenly while reading a catalog or during a computation.
 - User guide: the screenshot of the *Regions and grids* tab was wrong.
 
 ### Compatibility
