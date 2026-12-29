@@ -271,16 +271,101 @@ class ReddeningParams:
 
 
 @dataclass
+class FieldSelection:
+    """Where the field stars come from.
+
+    With ``mode="parallel"`` they are a separate catalog; otherwise target and field are
+    separated by position in the same catalog by
+    :func:`~mgcs_pytools.statistical_membership.split_catalog`.
+    """
+
+    mode: str = param(
+        "parallel",
+        label="Field stars",
+        help="'parallel': a separate catalog; 'radius': stars of the target catalog in a "
+        "ring around the cluster; 'polygon': stars of the target catalog in a polygon.",
+        choices=("parallel", "radius", "polygon"),
+        anchor="param-field-selection",
+    )
+    target_radius: float | None = param(
+        None,
+        label="Target radius",
+        help="Stars within this distance from the cluster center are the target ('radius' mode).",
+        unit="arcsec",
+        minimum=0.0,
+        anchor="param-field-selection",
+    )
+    field_inner: float | None = param(
+        None,
+        label="Field inner radius",
+        help="Inner radius of the field ring ('radius' mode). The stars between the target "
+        "radius and this one are not used; a wide gap leaves fewer cluster stars in the field.",
+        unit="arcsec",
+        minimum=0.0,
+        anchor="param-field-selection",
+    )
+    field_outer: float | None = param(
+        None,
+        label="Field outer radius",
+        help="Outer radius of the field ring ('radius' mode). Leave empty to reach the "
+        "edge of the catalog.",
+        unit="arcsec",
+        minimum=0.0,
+        anchor="param-field-selection",
+    )
+    target_polygon: list[tuple[float, float]] | None = param(
+        None,
+        label="Target polygon",
+        help="Vertices of the target region ('polygon' mode), in the units of the "
+        "coordinate columns. It should be convex.",
+        anchor="param-field-selection",
+    )
+    field_polygon: list[tuple[float, float]] | None = param(
+        None,
+        label="Field polygon",
+        help="Vertices of the field region ('polygon' mode), in the units of the "
+        "coordinate columns. Any part inside the target polygon is excluded.",
+        anchor="param-field-selection",
+    )
+    tidal_radius: float | None = param(
+        None,
+        label="Tidal radius",
+        help="Tidal radius of the cluster from the literature (optional). It is only used "
+        "to warn when the field region is close enough to contain cluster stars.",
+        unit="arcsec",
+        minimum=0.0,
+        anchor="param-field-selection",
+    )
+
+    @property
+    def is_spatial(self) -> bool:
+        """True if the field stars are selected by position in the target catalog."""
+        return self.mode != "parallel"
+
+    def validate(self) -> list[ValidationIssue]:
+        """Check the selection and return the problems found (empty if valid)."""
+        issues = _check_ranges(self, "field_selection.")
+        if self.mode == "radius":
+            issues += _check_radii(self)
+        elif self.mode == "polygon":
+            for name in ("target_polygon", "field_polygon"):
+                issues += _check_polygon(name, getattr(self, name))
+        return issues
+
+
+@dataclass
 class PhotometricConfig:
     """Complete configuration of :func:`compute_statistical_membership`."""
 
     columns: ColumnMapping = field(default_factory=ColumnMapping)
     reddening: ReddeningParams = field(default_factory=ReddeningParams)
+    field_selection: FieldSelection = field(default_factory=FieldSelection)
     parallel_fov: float | None = param(
         None,
         label="Parallel field area",
         help="Sky area covered by the parallel (field) catalog, used to rescale the field "
-        "star counts to the area of each target region.",
+        "star counts to the area of each target region. It is computed when the field stars "
+        "are selected in the target catalog.",
         unit="deg^2",
         minimum=0.0,
         anchor="param-parallel-fov",
@@ -431,6 +516,7 @@ class PhotometricConfig:
         """Check the configuration and return the problems found (empty if valid)."""
         issues = _check_ranges(self, "")
         issues += _check_ranges(self.reddening, "reddening.")
+        issues += self.field_selection.validate()
         issues += _check_required(self)
         issues += _check_reddening(self.reddening)
         return issues
@@ -438,9 +524,10 @@ class PhotometricConfig:
     def validate_catalogs(self, df_target: DataFrame, df_field: DataFrame) -> list[ValidationIssue]:
         """Check that the catalogs contain the configured columns."""
         issues = []
+        field_columns = [self.columns.ra, self.columns.dec, *self.field_bands()]
         for name, df, cols in (
             ("target", df_target, self.columns.target_columns()),
-            ("field", df_field, self.columns.field_columns()),
+            ("field", df_field, field_columns),
         ):
             for col in cols:
                 if col not in df.columns:
@@ -455,9 +542,19 @@ class PhotometricConfig:
         """True if :meth:`validate` reports no errors."""
         return not any(issue.severity == "error" for issue in self.validate())
 
+    def field_bands(self) -> list[str]:
+        """Magnitude columns of the field stars (those of the target in the same catalog)."""
+        c = self.columns
+        if self.field_selection.is_spatial:
+            return [c.target_band1, c.target_band2]
+        return [c.field_band1, c.field_band2]
+
     # ------------------------------------------------------------------ conversion
     def pipeline_kwargs(self) -> dict[str, Any]:
         """Keyword arguments of :func:`compute_statistical_membership` (without catalogs).
+
+        With a field selected in the target catalog, use the configuration returned by
+        :func:`~mgcs_pytools.statistical_membership.split_catalog`, which has its area.
 
         Raises
         ------
@@ -467,11 +564,13 @@ class PhotometricConfig:
         errors = [i for i in self.validate() if i.severity == "error"]
         if errors:
             raise ValueError("; ".join(f"{i.field}: {i.message}" for i in errors))
+        if self.parallel_fov is None:
+            raise ValueError("parallel_fov: run split_catalog to compute the field area.")
         c = self.columns
         return {
             "target_mag_col": [c.target_band1, c.target_band2],
             "target_mag_col_error": [c.target_err1, c.target_err2],
-            "field_mag_col": [c.field_band1, c.field_band2],
+            "field_mag_col": self.field_bands(),
             "dr_params": self.reddening.to_dr_params(),
             "parallel_fov": self.parallel_fov,
             "member_threshold": self.member_threshold,
@@ -504,10 +603,19 @@ class PhotometricConfig:
         columns = ColumnMapping(**data.pop("columns", {}))
         reddening = dict(data.pop("reddening", {}))
         if reddening.get("roi") is not None:
-            reddening["roi"] = [(float(x), float(y)) for x, y in reddening["roi"]]
+            reddening["roi"] = _vertices(reddening["roi"])
+        selection = dict(data.pop("field_selection", {}))
+        for name in ("target_polygon", "field_polygon"):
+            if selection.get(name) is not None:
+                selection[name] = _vertices(selection[name])
         if data.get("center") is not None:
             data["center"] = (float(data["center"][0]), float(data["center"][1]))
-        return cls(columns=columns, reddening=ReddeningParams(**reddening), **data)
+        return cls(
+            columns=columns,
+            reddening=ReddeningParams(**reddening),
+            field_selection=FieldSelection(**selection),
+            **data,
+        )
 
     def to_json(self, path: str | Path | None = None) -> str:
         """Serialize to JSON, optionally writing it to ``path``."""
@@ -523,6 +631,38 @@ class PhotometricConfig:
         if not text.lstrip().startswith("{"):
             text = Path(source).read_text(encoding="utf-8")
         return cls.from_dict(json.loads(text))
+
+
+def _vertices(polygon: Any) -> list[tuple[float, float]]:
+    """Polygon vertices as tuples of floats (JSON has only lists)."""
+    return [(float(x), float(y)) for x, y in polygon]
+
+
+def _check_radii(selection: FieldSelection) -> list[ValidationIssue]:
+    """Radii of the target disc and of the field ring, from the inside out."""
+    target, inner, outer = selection.target_radius, selection.field_inner, selection.field_outer
+    problems = []
+    if target is None or target == 0:
+        problems.append(("target_radius", "Target radius is required and must be positive."))
+    if inner is None:
+        problems.append(("field_inner", "Field inner radius is required."))
+    elif target is not None and inner < target:
+        problems.append(("field_inner", "The field must start outside the target radius."))
+    if inner is not None and outer is not None and outer <= inner:
+        problems.append(("field_outer", "Field outer radius must be larger than the inner one."))
+    return [ValidationIssue(f"field_selection.{name}", message) for name, message in problems]
+
+
+def _check_polygon(name: str, vertices: list[tuple[float, float]] | None) -> list[ValidationIssue]:
+    """Problems of one polygon of the field selection."""
+    label = name.replace("_", " ").capitalize()
+    if vertices is None or len(vertices) < 3:
+        message = f"{label} needs at least 3 vertices."
+    elif not (polygon := Polygon(vertices)).is_valid or polygon.area == 0:
+        message = f"{label} is not a valid polygon (self-intersecting or flat)."
+    else:
+        return []
+    return [ValidationIssue(f"field_selection.{name}", message)]
 
 
 def _check_ranges(obj: Any, prefix: str) -> list[ValidationIssue]:
@@ -559,7 +699,7 @@ def _check_required(config: PhotometricConfig) -> list[ValidationIssue]:
     issues = [
         ValidationIssue(name, f"{label} is required.")
         for name, value, label in required
-        if value is None
+        if value is None and not (name == "parallel_fov" and config.field_selection.is_spatial)
     ]
     if config.parallel_fov == 0:
         issues.append(ValidationIssue("parallel_fov", "Parallel field area must be positive."))
@@ -652,6 +792,12 @@ PARAMETER_SECTIONS: dict[str, tuple[str, str]] = {
         "Reference membership threshold",
         "Only likely members are used as reference stars of the reddening correction.",
     ),
+    "param-field-selection": (
+        "Field stars",
+        "Where the field stars come from: a parallel catalog, or a region of the target "
+        "catalog far from the cluster. In the second case the area of the field is computed "
+        "from the region and the catalog footprint.",
+    ),
     "param-parallel-fov": (
         "Parallel field area",
         "Used to rescale the parallel-field star counts to the area of each target region.",
@@ -691,6 +837,7 @@ def _config_fields() -> list[tuple[str, Any, Any]]:
     for prefix, cls in (
         ("columns.", ColumnMapping),
         ("reddening.", ReddeningParams),
+        ("field_selection.", FieldSelection),
         ("", PhotometricConfig),
     ):
         for f in fields(cls):

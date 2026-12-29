@@ -16,7 +16,15 @@ See also the :ref:`parameter reference <gui-parameter-reference>`.
 .. autoclass:: mgcs_pytools.statistical_membership.ReddeningParams
    :members:
 
+.. autoclass:: mgcs_pytools.statistical_membership.FieldSelection
+   :members:
+
 .. autoclass:: mgcs_pytools.statistical_membership.ValidationIssue
+
+Field Stars from the Target Catalog
+-----------------------------------
+.. autofunction:: mgcs_pytools.statistical_membership.split_catalog
+.. autoclass:: mgcs_pytools.statistical_membership.CatalogSplit
 
 Extinction presets
 ------------------

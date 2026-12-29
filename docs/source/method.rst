@@ -32,6 +32,39 @@ field density, the number of parallel-field stars divided by the parallel-field 
 areas and distances are computed on a tangent plane in arcseconds (gnomonic projection
 for RA/Dec, which includes the cos δ factor; a pixel scale for detector coordinates).
 
+.. _method-field-selection:
+
+Field stars from the target catalog
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Without a parallel field, the field stars can be taken from the outskirts of the target
+catalog: a ring around the cluster, or a polygon. The configuration is a
+:class:`~mgcs_pytools.statistical_membership.FieldSelection`, and
+:func:`~mgcs_pytools.statistical_membership.split_catalog` separates the two samples:
+
+.. code-block:: python
+
+   config.field_selection = FieldSelection("radius", target_radius=60, field_inner=90)
+   split = split_catalog(catalog, config)
+   result = compute_statistical_membership(
+       split.target, split.field, **split.config.pipeline_kwargs()
+   )
+
+The field area is the area of the region inside the catalog footprint, that is, the convex
+hull of the stars without its gaps. A gap is an empty disc where the field density predicts
+at least 20 stars, so gaps narrower than that (e.g. between two detectors) still count as
+covered area. The result contains only the target stars.
+
+A parallel field remains the better choice when it exists, because the outskirts of the
+target have two limits:
+
+- **Cluster stars in the field.** Inside the tidal radius some of the "field" stars are
+  members. They are subtracted from the target, so the membership is underestimated. Set
+  the tidal radius of the cluster to be warned.
+- **Completeness.** Crowding hides faint stars in the center but not in the outskirts, so
+  too many faint field stars are subtracted from the center. A magnitude cut at the
+  completeness limit of the center reduces the effect.
+
 CMD decontamination
 ~~~~~~~~~~~~~~~~~~~
 
