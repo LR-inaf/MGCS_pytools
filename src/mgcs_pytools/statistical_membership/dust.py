@@ -4,9 +4,10 @@ The pipeline corrects only the *differential* reddening, so it does not need the
 E(B-V) and the membership does not depend on it. The foreground value gives the dereddened
 magnitudes of the result (:func:`add_dereddened_magnitudes`).
 
-- :func:`query_irsa` asks the IRSA Galactic Dust Reddening and Extinction service, which
-  has the same maps as the NED extinction calculator: Schlafly & Finkbeiner (2011, ApJ 737,
-  103), a recalibration of Schlegel, Finkbeiner & Davis (1998, ApJ 500, 525).
+- :func:`query_irsa` asks the IRSA Galactic Dust Reddening and Extinction service and
+  :func:`query_ned` the NED extinction calculator. Both have the map of Schlafly & Finkbeiner
+  (2011, ApJ 737, 103), a recalibration of Schlegel, Finkbeiner & Davis (1998, ApJ 500, 525).
+  IRSA also gives the scatter around the position, NED the extinction in each band.
 - :func:`read_extinction_map` reads a FITS image or a table.
 
 The E(B-V) values are used with R_V = 3.1, as those of Schlafly & Finkbeiner (2011).
@@ -18,7 +19,7 @@ import math
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -31,12 +32,17 @@ from mgcs_pytools.io import detect_format, guess_columns, read_catalog
 from .config import PhotometricConfig, ValidationIssue
 from .coordinates import to_tangent_arcsec
 from .dr_correction import R_V
+from .extinction import SFD_SCALE
 
 if TYPE_CHECKING:
     from astropy.wcs import WCS
 
 IRSA_URL = "https://irsa.ipac.caltech.edu/cgi-bin/DUST/nph-dust"
 IRSA_SOURCE = "IRSA dust service, Schlafly & Finkbeiner (2011)"
+NED_URL = "https://ned.ipac.caltech.edu/NED::API/ExtinctionAtPosition"
+NED_SOURCE = "NED extinction calculator, Schlafly & Finkbeiner (2011)"
+_NED_SF11, _NED_SFD = "2011ApJ...737..103S", "1998ApJ...500..525S"  # reference of each row
+_SFD_LANDOLT_V = 3.315  # A(V) / E(B-V) of Schlegel et al. (1998, Table 6)
 RADIUS_ARCMIN = 5.0
 """Radius of the scatter of the maps (the same as IRSA) and of the search in the tables."""
 
@@ -63,6 +69,8 @@ class ForegroundExtinction:
         Standard deviation of the map within ``RADIUS_ARCMIN`` [mag].
     ebv_sfd : float or None
         E(B-V) in the original scale of Schlegel et al. (1998), for comparison [mag].
+    extinction : dict of str to float
+        Extinction in each band of the service, e.g. ``"ACS F606W"`` [mag] (only NED).
     """
 
     ebv: float
@@ -71,6 +79,7 @@ class ForegroundExtinction:
     source: str
     ebv_std: float | None = None
     ebv_sfd: float | None = None
+    extinction: dict[str, float] = field(default_factory=dict, compare=False, repr=False)
 
     def issues(self) -> list[ValidationIssue]:
         """Warnings about the reliability of the value."""
@@ -115,10 +124,7 @@ def query_irsa(
         If the service cannot be reached.
     """
     _check_position(ra, dec)
-    query = urllib.parse.urlencode({"locstr": f"{ra:.6f} {dec:.6f} equ j2000"})
-    with urllib.request.urlopen(f"{url}?{query}", timeout=timeout) as response:
-        answer = response.read()
-    values = _parse_irsa(answer)
+    values = _parse_irsa(_get(url, {"locstr": f"{ra:.6f} {dec:.6f} equ j2000"}, timeout))
     return ForegroundExtinction(
         ebv=values["refPixelValueSandF"],
         ra=ra,
@@ -142,6 +148,81 @@ def _parse_irsa(answer: bytes) -> dict[str, float]:
         return {name: float(text.split()[0]) for name, text in texts.items()}
     except (ET.ParseError, IndexError) as exc:
         raise ValueError("The answer of IRSA cannot be read: try again later.") from exc
+
+
+def query_ned(
+    ra: float, dec: float, timeout: float = 30.0, url: str = NED_URL
+) -> ForegroundExtinction:
+    """Foreground extinction from the NED calculator (needs an internet connection).
+
+    NED gives the extinction in many bands, kept in ``extinction``. E(B-V) comes from its
+    Landolt V value in the scale of Schlegel et al. (1998), A(V) = 3.315 E(B-V), times 0.86.
+    To use the same extinctions in the pipeline, take the ratios of the two bands from
+    :data:`~mgcs_pytools.statistical_membership.extinction.NED_PRESETS`.
+
+    Parameters
+    ----------
+    ra, dec : float
+        Position [deg, J2000].
+    timeout : float, optional
+        Longest wait for the service [s]. Default is 30.
+    url : str, optional
+        Address of the service.
+
+    Returns
+    -------
+    ForegroundExtinction
+        Value at the position and extinction in each band.
+
+    Raises
+    ------
+    ValueError
+        If the position is not valid or the service gives no value.
+    OSError
+        If the service cannot be reached.
+    """
+    _check_position(ra, dec)
+    query = {"csys": "Equatorial", "equinox": "J2000.0", "lon": f"{ra:.6f}d", "lat": f"{dec:.6f}d"}
+    bands = _parse_ned(_get(url, query, timeout))
+    try:
+        ebv_sfd = bands[_NED_SFD]["Landolt V"] / _SFD_LANDOLT_V
+        extinction = bands[_NED_SF11]
+    except KeyError as exc:
+        raise ValueError("The answer of NED has no extinction values.") from exc
+    return ForegroundExtinction(
+        ebv=round(ebv_sfd * SFD_SCALE, 4),
+        ra=ra,
+        dec=dec,
+        source=NED_SOURCE,
+        ebv_sfd=round(ebv_sfd, 4),
+        extinction=extinction,
+    )
+
+
+def _parse_ned(answer: bytes) -> dict[str, dict[str, float]]:
+    """Extinction [mag] by reference and band in the VOTable answer of NED."""
+    space = "{http://www.ivoa.net/xml/VOTable/v1.3}"
+    try:
+        root = ET.fromstring(answer)
+        for status in root.iter(f"{space}PARAM"):
+            if status.get("name") == "QUERY_STATUS" and status.get("value") != "OK":
+                message = status.findtext(f"{space}DESCRIPTION") or "unknown error"
+                raise ValueError(f"NED: {' '.join(message.split())}")
+        bands: dict[str, dict[str, float]] = {}
+        for row in root.iter(f"{space}TR"):  # number, band, wavelength, extinction, reference
+            _, band, _, value, reference = (cell.text or "" for cell in row)
+            bands.setdefault(reference, {})[band] = float(value)
+    except ET.ParseError as exc:
+        raise ValueError("The answer of NED cannot be read: try again later.") from exc
+    return bands
+
+
+def _get(url: str, query: dict[str, str], timeout: float) -> bytes:
+    """Answer of a web service."""
+    address = f"{url}?{urllib.parse.urlencode(query)}"
+    with urllib.request.urlopen(address, timeout=timeout) as response:
+        answer: bytes = response.read()
+    return answer
 
 
 def _check_position(ra: float, dec: float) -> None:

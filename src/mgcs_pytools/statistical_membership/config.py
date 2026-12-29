@@ -778,7 +778,8 @@ PARAMETER_SECTIONS: dict[str, tuple[str, str]] = {
         "Extinction ratios",
         "A(band)/A(V) of the two filters, for R_V = 3.1. They set the direction of the "
         "reddening vector; their ratio matters most. The GUI offers presets for the HST "
-        "filters (Casagrande & VandenBerg 2014; Sirianni et al. 2005).",
+        "filters, from Casagrande & VandenBerg (2014) and Sirianni et al. (2005) or, as in "
+        "NED, from Schlafly & Finkbeiner (2011): take both bands from the same set.",
     ),
     "param-foreground": (
         "Foreground extinction",
