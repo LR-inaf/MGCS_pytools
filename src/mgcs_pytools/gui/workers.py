@@ -2,13 +2,46 @@
 
 from __future__ import annotations
 
+import gc
 import logging
 import traceback
 from typing import Any, Callable
 
-from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
+from PySide6.QtCore import QCoreApplication, QObject, QRunnable, QThreadPool, QTimer, Signal
 
 logger = logging.getLogger("mgcs_pytools.gui")
+
+
+class GuiThreadCollector(QObject):
+    """Run the cyclic garbage collector of Python in the GUI thread only.
+
+    Python runs it in whatever thread creates many objects. In a worker it could delete
+    widgets that are no longer used, and Qt objects deleted outside their thread crash the
+    program. The automatic collection is replaced by a timer, with the same thresholds.
+    """
+
+    INTERVAL_MS = 500
+
+    def __init__(self, app: QCoreApplication) -> None:
+        super().__init__(app)
+        gc.disable()
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.collect)
+        self._timer.start(self.INTERVAL_MS)
+
+    @classmethod
+    def install(cls) -> None:
+        """Start the collector of the application, once (called in the GUI thread)."""
+        app = QCoreApplication.instance()
+        if app is not None and app.findChild(cls) is None:
+            cls(app)
+
+    def collect(self) -> None:
+        """Collect the oldest generation that is over its threshold."""
+        for generation in (2, 1, 0):
+            if gc.get_count()[generation] > gc.get_threshold()[generation] > 0:
+                gc.collect(generation)
+                return
 
 
 class WorkerSignals(QObject):
@@ -29,6 +62,7 @@ class FunctionWorker(QRunnable):
 
     def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         super().__init__()
+        GuiThreadCollector.install()
         self.fn, self.args, self.kwargs = fn, args, kwargs
         self.signals = WorkerSignals()
 
