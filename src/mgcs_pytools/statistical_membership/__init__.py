@@ -4,7 +4,13 @@ The decontamination relies on an adaptive Voronoi (CVT) grid in the colour-magni
 diagram, combined with a differential reddening correction.
 """
 
-from .config import ColumnMapping, PhotometricConfig, ReddeningParams, ValidationIssue
+from .config import (
+    ColumnMapping,
+    FieldSelection,
+    PhotometricConfig,
+    ReddeningParams,
+    ValidationIssue,
+)
 from .cvt_grid import CVTGrid, cvtGrid
 from .dr_correction import (
     DifferentialReddeningResult,
@@ -19,6 +25,7 @@ from .dr_correction import (
 )
 from .extinction import PRESETS as EXTINCTION_PRESETS
 from .extinction import ExtinctionPreset, find_preset
+from .field_selection import CatalogSplit, split_catalog
 from .membership import (
     GroupGrid,
     PipelineCancelled,
@@ -33,6 +40,9 @@ __all__ = [
     "PhotometricConfig",
     "ColumnMapping",
     "ReddeningParams",
+    "FieldSelection",
+    "CatalogSplit",
+    "split_catalog",
     "ValidationIssue",
     "EXTINCTION_PRESETS",
     "ExtinctionPreset",

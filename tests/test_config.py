@@ -16,6 +16,7 @@ from golden_scenarios import (
 
 from mgcs_pytools.statistical_membership import (
     ColumnMapping,
+    FieldSelection,
     PhotometricConfig,
     ReddeningParams,
     compute_statistical_membership,
@@ -47,9 +48,9 @@ def test_defaults_match_the_paper_run() -> None:
 
 
 def test_every_field_has_label_and_help() -> None:
-    for obj in (PhotometricConfig(), ColumnMapping(), ReddeningParams()):
+    for obj in (PhotometricConfig(), ColumnMapping(), ReddeningParams(), FieldSelection()):
         for f in fields(obj):
-            if f.name in ("columns", "reddening"):
+            if f.name in ("columns", "reddening", "field_selection"):
                 continue
             assert f.metadata["label"], f.name
             assert len(f.metadata["help"]) > 20, f.name

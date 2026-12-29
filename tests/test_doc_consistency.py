@@ -20,6 +20,7 @@ from mgcs_pytools.mcmc.config import (
 from mgcs_pytools.statistical_membership.config import (
     PARAMETER_SECTIONS,
     ColumnMapping,
+    FieldSelection,
     PhotometricConfig,
     ReddeningParams,
     parameter_reference_rst,
@@ -31,7 +32,7 @@ DOCS = Path(__file__).resolve().parents[1] / "docs" / "source"
 def _documented_fields() -> list:
     return [
         f
-        for cls in (ColumnMapping, ReddeningParams, PhotometricConfig)
+        for cls in (ColumnMapping, ReddeningParams, FieldSelection, PhotometricConfig)
         for f in fields(cls)
         if f.metadata
     ]
