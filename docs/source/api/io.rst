@@ -10,6 +10,8 @@ Reading and Writing
 .. autofunction:: mgcs_pytools.io.inspect_catalog
 .. autofunction:: mgcs_pytools.io.list_tables
 .. autofunction:: mgcs_pytools.io.detect_format
+.. autofunction:: mgcs_pytools.io.find_layout
+.. autoclass:: mgcs_pytools.io.TextLayout
 
 Selecting and Cleaning
 ----------------------
