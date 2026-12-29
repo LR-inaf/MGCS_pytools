@@ -3,6 +3,37 @@
 All notable changes to MGCS_pytools are listed here. Versions follow
 [PEP 440](https://peps.python.org/pep-0440/): `b` marks a beta release.
 
+## 0.4.0b2 — beta
+
+### New
+
+- **Field stars from the target catalog.** When there is no parallel field, target and field
+  can be two regions of the same catalog: a circle and a ring, or two polygons. In the GUI
+  they are drawn on a map of the stars in the Data step; in the library use `FieldSelection`
+  and `split_catalog`. The field area is measured from the footprint of the stars.
+- **Foreground extinction.** E(B-V) toward the cluster from the IRSA dust service (Schlafly &
+  Finkbeiner 2011, the maps of the NED calculator), from a FITS image or a table, or typed.
+  It gives dereddened CMDs in the Results step and the columns `<band>_0` in the exported
+  catalog; the membership does not depend on it. In the library: `query_irsa`,
+  `read_extinction_map` and `add_dereddened_magnitudes`.
+
+### Fixed
+
+- Proper motions: redrawing the MCMC traces after a change of the model used the new model
+  instead of that of the run.
+- User guide: the screenshot of the *Regions and grids* tab was wrong.
+
+### Compatibility
+
+- Sessions saved by 0.4.0b1 still open. Those saved by this version do not open in 0.4.0b1.
+
+### Known limitations
+
+- The field area measured from a catalog region does not exclude small gaps, such as the
+  halo of a bright star.
+- A field region inside the cluster still contains members, which lowers the memberships:
+  choose it as far from the center as the catalog allows.
+
 ## 0.4.0b1 — beta
 
 First beta of the graphical interface. The library API is usable, but it may still change
