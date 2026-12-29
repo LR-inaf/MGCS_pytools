@@ -27,8 +27,10 @@ from .dust import (
     ForegroundExtinction,
     add_dereddened_magnitudes,
     query_irsa,
+    query_ned,
     read_extinction_map,
 )
+from .extinction import NED_PRESETS as NED_EXTINCTION_PRESETS
 from .extinction import PRESETS as EXTINCTION_PRESETS
 from .extinction import ExtinctionPreset, find_preset
 from .field_selection import CatalogSplit, split_catalog
@@ -51,10 +53,12 @@ __all__ = [
     "split_catalog",
     "ValidationIssue",
     "EXTINCTION_PRESETS",
+    "NED_EXTINCTION_PRESETS",
     "ExtinctionPreset",
     "find_preset",
     "ForegroundExtinction",
     "query_irsa",
+    "query_ned",
     "read_extinction_map",
     "add_dereddened_magnitudes",
     "compute_statistical_membership",
