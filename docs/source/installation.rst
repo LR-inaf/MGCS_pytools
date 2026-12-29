@@ -26,7 +26,7 @@ When installing from a pre-built wheel (which includes the offline HTML document
 
 .. code-block:: bash
 
-   pip install dist/mgcs_pytools-0.4.0b1-py3-none-any.whl
+   pip install dist/mgcs_pytools-0.4.0b2-py3-none-any.whl
 
 Optional Dependencies
 ---------------------

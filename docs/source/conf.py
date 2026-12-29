@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.abspath("_ext"))
 project = "MGCS_pytools"
 copyright = f"{datetime.now().year}, Luca Rosignoli"
 author = "Luca Rosignoli"
-release = "0.4.0b1"
+release = "0.4.0b2"
 version = "0.4"
 
 # General configuration
