@@ -7,7 +7,7 @@
    :width: 100%
    :alt: Parameters step.
 
-   The parameters of the NGC 6749 run of the paper.
+   The parameters of the NGC 6749 run, with the foreground E(B−V) from IRSA.
 
 The page groups the settings of the pipeline. Hover a field for its explanation, or press
 its **?** button for the full description in the :ref:`parameter reference
@@ -18,6 +18,15 @@ Extinction
    Pick the HST filter of each band to fill the extinction ratios A(band)/A(V), or type
    them. The two values set the direction of the reddening vector. See
    :ref:`param-extinction`.
+
+Foreground extinction (optional)
+   Total E(B−V) toward the cluster, used for the dereddened magnitudes of the results: the
+   membership does not depend on it, and it can be set after the run too. Type a value from
+   the literature, press **Query IRSA** to get that of Schlafly & Finkbeiner (2011) (the
+   maps of the NED extinction calculator; internet needed), or **Load from file** to read a
+   FITS image with sky coordinates or a table with the columns ``ra``, ``dec`` and ``ebv``.
+   The value is that of the cluster center given below, or of the center of the target
+   catalog. Maps need RA/Dec coordinates. See :ref:`param-foreground`.
 
 Field area and spatial regions
    The **parallel field area** rescales the field star counts to each region of the

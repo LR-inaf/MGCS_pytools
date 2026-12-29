@@ -16,7 +16,7 @@ Run it with:  python {name}
 from mgcs_pytools.io import {io_names}
 from mgcs_pytools.statistical_membership import (
     PhotometricConfig,
-    compute_statistical_membership,{split_name}
+    compute_statistical_membership,{more_names}
 )
 '''
 
@@ -67,8 +67,10 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
         lines += _read_lines("target", session.target)
         lines += _read_lines("parallel", session.parallel)
     used = [n for n in _IO_NAMES if any(f"{n}(" in line for line in lines)] + ["write_catalog"]
-    split_name = "\n    split_catalog," if spatial else ""
-    lines[0] = _HEADER.format(name=name, io_names=", ".join(used), split_name=split_name)
+    dereddened = session.config.reddening.ebv_foreground is not None
+    more = ["split_catalog"] * spatial + ["add_dereddened_magnitudes"] * dereddened
+    more_names = "".join(f"\n    {function}," for function in more)
+    lines[0] = _HEADER.format(name=name, io_names=", ".join(used), more_names=more_names)
     lines += [
         "",
         "# configuration (see the parameter reference of the documentation)",
@@ -83,6 +85,10 @@ def python_script(session: Session, output: str, name: str = "membership.py") ->
         ]
     lines += [
         "result = compute_statistical_membership(target, parallel, **config.pipeline_kwargs())",
+    ]
+    if dereddened:
+        lines.append("result = add_dereddened_magnitudes(result, config)")
+    lines += [
         f"write_catalog(result, {output!r}, overwrite=True)",
         "print(",
         '    f"{(result.membership > config.member_threshold).sum()} of {len(result)} stars "',
