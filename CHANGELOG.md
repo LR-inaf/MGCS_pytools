@@ -11,11 +11,14 @@ All notable changes to MGCS_pytools are listed here. Versions follow
   can be two regions of the same catalog: a circle and a ring, or two polygons. In the GUI
   they are drawn on a map of the stars in the Data step; in the library use `FieldSelection`
   and `split_catalog`. The field area is measured from the footprint of the stars.
-- **Foreground extinction.** E(B-V) toward the cluster from the IRSA dust service (Schlafly &
-  Finkbeiner 2011, the maps of the NED calculator), from a FITS image or a table, or typed.
-  It gives dereddened CMDs in the Results step and the columns `<band>_0` in the exported
-  catalog; the membership does not depend on it. In the library: `query_irsa`,
+- **Foreground extinction.** E(B-V) toward the cluster from the IRSA dust service or the NED
+  calculator (Schlafly & Finkbeiner 2011), from a FITS image or a table, or typed. It gives
+  dereddened CMDs in the Results step and the columns `<band>_0` in the exported catalog; the
+  membership does not depend on it. In the library: `query_irsa`, `query_ned`,
   `read_extinction_map` and `add_dereddened_magnitudes`.
+- **Extinction ratios of NED** for 38 HST filters, as an alternative to the default ones, which
+  do not change. *Query NED* selects them. They give a smaller F814W extinction (by 6%), so the
+  differential reddening and the dereddened colors change.
 
 ### Fixed
 
