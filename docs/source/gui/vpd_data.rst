@@ -23,7 +23,7 @@ workflow.
 **Columns of the diagram**
    x, y and their errors (see :ref:`mcmc-columns`). Common names such as ``pmra``,
    ``pmdec``, ``pmra_error`` are recognized; Gaia correlation columns (``ra_pmra_corr``)
-   are ignored.
+   are ignored. The columns can be searched by typing, as in the photometric workflow.
 
 Stars with a missing value in the four columns are skipped (a warning tells how many). The
 preview shows the diagram of the stars that will be fitted.

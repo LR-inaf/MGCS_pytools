@@ -36,6 +36,7 @@ from mgcs_pytools.statistical_membership.field_selection import CatalogSplit, sp
 
 from ..session import Session
 from ..widgets.catalog_panel import CatalogPanel
+from ..widgets.column_combo import ColumnCombo
 from ..widgets.field_region import FieldRegionEditor
 from ..widgets.mpl_canvas import MplCanvas
 
@@ -124,7 +125,7 @@ class DataPage(QWidget):
 
     # ------------------------------------------------------------------ layout
     def _build(self) -> None:
-        self.column_combos: dict[str, QComboBox] = {}
+        self.column_combos: dict[str, ColumnCombo] = {}
         self.frame_combo = self._frame_combo("coordinate_frame", dict(_FRAME_LABELS))
         self.scale_spin = self._scale_spin("coordinate_scale")
         self.field_frame_combo = self._frame_combo(
@@ -199,9 +200,9 @@ class DataPage(QWidget):
         metadata = {f.name: f.metadata for f in fields(ColumnMapping)}
         rows: list[tuple[str, QWidget]] = []
         for role, label in labels.items():
-            combo = QComboBox()
+            combo = ColumnCombo()
             combo.setToolTip(metadata[role]["help"])
-            combo.currentTextChanged.connect(self._on_mapping_changed)
+            combo.column_changed.connect(self._on_mapping_changed)
             self.column_combos[role] = combo
             rows.append((label, combo))
         rows += [("Frame", frame), ("Scale", scale)]
@@ -377,12 +378,7 @@ class DataPage(QWidget):
             if not choices:
                 continue  # catalog not loaded yet: keep the choice (e.g. from a session)
             current = combo.currentText()
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItems([""] + choices)
-            preferred = current if current in choices else guesses.get(role, "")
-            combo.setCurrentText(preferred)
-            combo.blockSignals(False)
+            combo.set_columns(choices, current if current in choices else guesses.get(role, ""))
 
     def column_mapping(self) -> ColumnMapping:
         """Column mapping chosen by the user (empty strings for unset roles)."""
@@ -393,10 +389,7 @@ class DataPage(QWidget):
         field_ra, field_dec, *_ = mapping.field_columns()  # those of the target if not set
         mapping = replace(mapping, field_ra=field_ra, field_dec=field_dec)
         for role, combo in self.column_combos.items():
-            value = getattr(mapping, role)
-            if value and combo.findText(value) < 0:
-                combo.addItem(value)
-            combo.setCurrentText(value)
+            combo.set_column(getattr(mapping, role))
 
     # ------------------------------------------------------------------ validation
     def _validate(self) -> None:
